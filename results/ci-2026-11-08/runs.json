@@ -1,0 +1,37 @@
+[
+  {
+    "run_id": 42477379086,
+    "commit": "c3f34f8db0d39b391a5ebb42a7c06e2037d59fe2",
+    "conclusion": "success",
+    "resources_added": 164,
+    "apply_seconds": 99.96,
+    "ingested_records": 47995,
+    "drain_seconds": 54.0,
+    "mutants_killed": [
+      28,
+      28
+    ],
+    "control_mutants_killed": [
+      0,
+      1
+    ],
+    "iam_check_passed": true,
+    "integration_passed": 14,
+    "integration_failed": 0,
+    "zap_scans": [
+      {
+        "fail_new": 0,
+        "warn_new": 0
+      },
+      {
+        "fail_new": 0,
+        "warn_new": 0
+      }
+    ],
+    "zap_totals": "{'Low': 2, 'Informational': 2}",
+    "after_destroy": {
+      "functions": 0,
+      "tables": 0
+    }
+  }
+]

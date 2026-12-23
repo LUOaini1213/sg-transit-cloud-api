@@ -13,7 +13,7 @@ tests pass against the deployed API, and the ZAP active scan found one real
 502 (a cold-start timeout), since fixed. Limits: LocalStack community does not
 enforce IAM or apply KMS and bucket policies as AWS does, its latency says
 nothing about AWS, and the speed bands cover a ~3 km central-area box only. Numbers in
-[Results](#results), evidence in [results/](results/ci-2026-10-16/), what
+[Results](#results), evidence in [results/](results/), what
 would change on a real account in [docs/REAL_AWS.md](docs/REAL_AWS.md).
 
 ## What it does
@@ -69,15 +69,16 @@ expected page count.
 
 All numbers come from runs of the code in this repository, on LocalStack.
 The CI numbers are committed in [results/ci-2026-10-16/](results/ci-2026-10-16/)
-(extracted from three CI runs by `scripts/ci_evidence.py`), and
+and [results/ci-2026-11-08/](results/ci-2026-11-08/) (extracted from four CI
+runs by `scripts/ci_evidence.py`), and
 `python scripts/check_readme.py --check`, run in CI, fails if this section or
 the first screen drifts from that evidence, the fixtures, the test suite or
 [docs/SECURITY.md](docs/SECURITY.md).
 
 | | |
 |---|---|
-| Resources created by `terraform apply` | 164, in 95-99 s on a GitHub runner (3 runs) |
-| Records through the pipeline | 47,995 (4,126 stops + 7 x 6,267 speed readings), queue drained in 48-66 s on a GitHub runner (3 runs) |
+| Resources created by `terraform apply` | 164, in 95-100 s on a GitHub runner (4 runs) |
+| Records through the pipeline | 47,995 (4,126 stops + 7 x 6,267 speed readings), queue drained in 48-66 s on a GitHub runner (4 runs) |
 | Records rejected by validation | 14 (2 links per snapshot with no reading); all 4,126 stops pass |
 | Unit tests | 58 (moto for S3, SQS, DynamoDB, CloudWatch) |
 | Integration tests against the deployed stack | 14 |
@@ -89,25 +90,23 @@ the first screen drifts from that evidence, the fixtures, the test suite or
 
 API latency from the client on LocalStack, 200 sequential requests per
 endpoint after 20 warm-up requests (GitHub runner,
-[results/ci-2026-10-16/latency.json](results/ci-2026-10-16/latency.json),
+[results/ci-2026-11-08/latency.json](results/ci-2026-11-08/latency.json),
 copied from the run's CI artifact):
 
 | Endpoint | p50 | p95 | p99 | errors |
 |---|---|---|---|---|
-| `/health` | 13.2 ms | 15.1 ms | 17.5 ms | 0/200 |
-| `/v1/stops/{code}` | 17.4 ms | 19.7 ms | 21.1 ms | 0/200 |
-| `/v1/stops/nearby` (300 m) | 54.6 ms | 63.1 ms | 71.2 ms | 0/200 |
-| `/v1/roads/{id}/speeds` | 17.8 ms | 20.3 ms | 22.2 ms | 0/200 |
-| `/v1/snapshots/{id}/congestion` | 22.0 ms | 26.4 ms | 29.9 ms | 0/200 |
+| `/health` | 15.1 ms | 18.2 ms | 20.1 ms | 0/200 |
+| `/v1/stops/{code}` | 20.2 ms | 23.8 ms | 26.2 ms | 0/200 |
+| `/v1/stops/nearby` (300 m) | 64.2 ms | 73.5 ms | 82.8 ms | 0/200 |
+| `/v1/roads/{id}/speeds` | 21.1 ms | 23.3 ms | 25.2 ms | 0/200 |
+| `/v1/snapshots/{id}/congestion` | 27.4 ms | 30.6 ms | 36.0 ms | 0/200 |
 
-(CI run 38839029755, commit b0c59ba.)
+(CI run 42477379086, commit c3f34f8.)
 
 These are emulator numbers. They are useful for catching regressions between
-commits and say nothing about latency on AWS. They were measured before the
-snapshot `status` field was added. Congestion now also follows query
-pagination, so its row needs a fresh CI run before it describes the current
-code; `/v1/snapshots` (not timed here) now reads each snapshot's page
-summaries as well.
+commits and say nothing about latency on AWS. `/v1/snapshots` is not timed
+here; it reads the page summaries of every snapshot it lists, so its cost
+grows with the number of snapshots.
 
 ### Things the checks found
 

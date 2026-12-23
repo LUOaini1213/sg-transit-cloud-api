@@ -16,7 +16,8 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "fixtures" / "datamall"
-EVIDENCE = ROOT / "results" / "ci-2026-10-16"
+RESULTS = ROOT / "results"
+LATENCY_RUN = 42477379086  # results/ci-2026-11-08/latency.json is this run's artifact
 sys.path.insert(0, str(ROOT / "src"))
 
 LATENCY_ROWS = {"/health": "health", "/v1/stops/{code}": "stop", "/v1/stops/nearby": "nearby_300m",
@@ -75,8 +76,8 @@ def expected_values():
     lat0, lat1, lon0, lon1 = manifest["bbox_links"]
     slat0, slat1, slon0, slon1 = manifest["bbox_stops"]
 
-    runs = json.loads((EVIDENCE / "runs.json").read_text(encoding="utf-8"))
-    latency = json.loads((EVIDENCE / "latency.json").read_text(encoding="utf-8"))
+    runs = [r for f in sorted(RESULTS.glob("ci-*/runs.json")) for r in json.loads(f.read_text(encoding="utf-8"))]
+    latency = json.loads((RESULTS / "ci-2026-11-08" / "latency.json").read_text(encoding="utf-8"))
     ok_runs = [r for r in runs if r["conclusion"] == "success"]
     resources = {r["resources_added"] for r in runs}
     assert len(resources) == 1, f"runs disagree on resource count: {resources}"
@@ -84,7 +85,8 @@ def expected_values():
     drain_s = [r["drain_seconds"] for r in runs]
     assert all(r["ingested_records"] == total for r in runs), "a run ingested a different record count"
     zap_clean = all(s["fail_new"] == 0 and s["warn_new"] == 0 for r in ok_runs for s in r["zap_scans"])
-    latency_run = next(r for r in runs if r["run_id"] == 38839029755)
+    latency_run = next(r for r in runs if r["run_id"] == LATENCY_RUN)
+    assert all(r["mutants_killed"][0] == r["mutants_killed"][1] for r in runs), "a mutant survived in a cited run"
 
     sec = (ROOT / "docs" / "SECURITY.md").read_text(encoding="utf-8")
     semgrep_before = re.search(r"\| Semgrep [^|]*\|[^|]*\| (\d+) \(", sec).group(1)
@@ -105,13 +107,13 @@ def expected_values():
          tuple(map(str, (lat0, lat1, lon0, lon1)))),
         ("capture window", r"(\d\d):(\d\d) to (\d\d):(\d\d)\)",
          (times[0][:2], times[0][2:], times[-1][:2], times[-1][2:])),
-        ("resources", r"\| Resources created by `terraform apply` \| (\d+), in (\d+)-(\d+) s",
-         (str(resources.pop()), str(round(min(apply_s))), str(round(max(apply_s))))),
+        ("resources", r"\| Resources created by `terraform apply` \| (\d+), in (\d+)-(\d+) s on a GitHub runner \((\d+) runs\)",
+         (str(resources.pop()), str(round(min(apply_s))), str(round(max(apply_s))), str(len(runs)))),
         ("records through the pipeline",
          r"\| Records through the pipeline \| ([\d,]+) \(([\d,]+) stops \+ (\d+) x ([\d,]+) speed readings\), "
-         r"queue drained in (\d+)-(\d+) s",
+         r"queue drained in (\d+)-(\d+) s on a GitHub runner \((\d+) runs\)",
          (n(total), n(manifest["bus_stops"]), str(len(snaps)), n(links),
-          str(round(min(drain_s))), str(round(max(drain_s))))),
+          str(round(min(drain_s))), str(round(max(drain_s))), str(len(runs)))),
         ("rejected", r"\| Records rejected by validation \| (\d+) \((\d+) links per snapshot with no reading\); "
                      r"all ([\d,]+) stops pass",
          (str(rejected), str(rej_per_snap.pop()) if len(rej_per_snap) == 1 else "varies",
