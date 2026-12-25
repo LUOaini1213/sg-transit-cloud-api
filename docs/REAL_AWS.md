@@ -9,7 +9,7 @@ results will go. Until `results/aws-<date>/` exists, every result below says
 The run takes about two hours, costs less than US$0.50 at list price and ends
 with everything deleted. It runs in AWS CloudShell in Singapore
 (ap-southeast-1) or, for an account from the new AWS sign-up, which gives no
-choice of region, in Sydney (ap-southeast-2). CloudShell uses the console sign-in, so no access key is
+choice of region, in Mumbai (ap-south-1). CloudShell uses the console sign-in, so no access key is
 created, and nothing is installed on your own computer.
 
 ## Steps
@@ -30,7 +30,7 @@ created, and nothing is installed on your own computer.
    the root user; both work.
 3. At the top right, choose the region **Asia Pacific (Singapore) ap-southeast-1**.
    An account from the new sign-up (AWS Builder ID) made in Singapore is tied to
-   **Asia Pacific (Sydney) ap-southeast-2**; the scripts accept both.
+   **Asia Pacific (Mumbai) ap-south-1**; the scripts accept both.
 4. Open CloudShell: the `>_` icon in the top bar. Use the tab that opens. Do not
    choose "Create VPC environment": such an environment deletes its home folder
    when it times out, and Terraform's state is in there.
