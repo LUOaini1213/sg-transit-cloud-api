@@ -53,6 +53,15 @@ MUTANTS = [
     ("partial-reported-complete", "src/transit/api.py", 'out["status"] = "partial"', 'out["status"] = "complete"'),
     ("meta-query-first-page-only", "src/transit/api.py", 'if "LastEvaluatedKey" not in resp:\n            return', 'if True:\n            return'),
     ("zap-gate-off", "scripts/zap_summary.py", "return 1 if blocking else 0", "return 0"),
+    ("mask-account-pattern-off", "scripts/real_evidence.py", r'    ("account id", re.compile(r"(?<![\d.])\d{12}(?!\d)"), "<account>"),' "\n", ""),
+    ("mask-known-values-off", "scripts/real_evidence.py", "text = _whole(value).sub(repl, text)", "pass"),
+    ("evidence-leak-ignored", "scripts/real_evidence.py", "        if found:\n", "        if False:\n"),
+    ("probe-error-is-refusal", "infra/probe/probe.py", 'outcome = "refused" if code in REFUSED else "error"', 'outcome = "refused"'),
+    ("tls-control-off", "scripts/real_checks.py", '"ok": (over_https, over_http) == ("allowed", "refused")', '"ok": over_http == "refused"'),
+    ("alarm-threshold-left-low", "scripts/real_measure.py", 'cw.put_metric_alarm(**with_threshold(alarm, alarm["Threshold"]))', "pass"),
+    ("warm-counted-as-cold", "scripts/real_measure.py", 'is_cold = [c for c in colds if c["init_ms"] is not None]', "is_cold = colds"),
+    ("any-answer-is-yes", "scripts/real_aws.sh", '[ "$answer" = "yes" ] || { say "Nothing done."; exit 3; }', ":"),
+    ("aws-claim-unchecked", "scripts/check_readme.py", 'return "not to a real AWS account" in readme', "return True"),
 ]
 CONTROL = ("control-comment-only", "src/transit/api.py", "MAX_RADIUS_M = 500", "MAX_RADIUS_M = 500  # unchanged")
 
@@ -61,9 +70,12 @@ def run_mutant(m, pytest_args):
     name, rel, old, new = m
     with tempfile.TemporaryDirectory(prefix=f"mut-{name}-") as tmp:
         tmp = pathlib.Path(tmp)
-        for part in ("src", "tests", "fixtures", "scripts", "zap", "pytest.ini"):
+        for part in ("src", "tests", "fixtures", "scripts", "zap", "infra", "docs", ".github", "requirements.txt", "pytest.ini"):
             src = ROOT / part
-            (shutil.copytree if src.is_dir() else shutil.copy)(src, tmp / part)
+            if src.is_dir():
+                shutil.copytree(src, tmp / part, ignore=shutil.ignore_patterns(".terraform", "build", "__pycache__"))
+            else:
+                shutil.copy(src, tmp / part)
         target = tmp / rel
         text = target.read_text()
         if text.count(old) != 1:

@@ -37,7 +37,9 @@ Trivy (IDs are Trivy's AWS check IDs):
 - AWS-0003, AWS-0066 x3: X-Ray tracing on the stage and the functions.
 
 Added without a scanner asking:
-- TLS-only bucket policies on all three buckets.
+- TLS-only bucket policies on all three buckets. The access-log bucket's policy
+  also lets the S3 logging service write to it, from the two data buckets of
+  this account only; without that AWS delivers no access logs.
 - Gateway responses (`DEFAULT_4XX`, `DEFAULT_5XX`) carry the same security
   headers as the Lambda responses, so on AWS a 403 for an unknown route is
   not a bare response. LocalStack 4.14 stores these settings but does not
@@ -111,5 +113,7 @@ is not listed in `zap/rules.tsv` fails the job.
 ## Limits
 
 LocalStack community does not enforce IAM, KMS or bucket policies, so these
-checks show what is declared, not that AWS would enforce it. See
+checks show what is declared, not that AWS would enforce it. The checks that
+would show it (`infra/probe/probe.py`, `scripts/real_checks.py`) are written and
+unit-tested but have not run in a real account yet. See
 [REAL_AWS.md](REAL_AWS.md).

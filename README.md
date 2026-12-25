@@ -13,8 +13,9 @@ tests pass against the deployed API, and the ZAP active scan found one real
 502 (a cold-start timeout), since fixed. Limits: LocalStack community does not
 enforce IAM or apply KMS and bucket policies as AWS does, its latency says
 nothing about AWS, and the speed bands cover a ~3 km central-area box only. Numbers in
-[Results](#results), evidence in [results/](results/), what
-would change on a real account in [docs/REAL_AWS.md](docs/REAL_AWS.md).
+[Results](#results), evidence in [results/](results/). A run
+in a real account is prepared but not done; the procedure and its open results
+are in [docs/REAL_AWS.md](docs/REAL_AWS.md).
 
 ## What it does
 
@@ -64,6 +65,8 @@ expected page count.
   X-Ray, throttling and security headers on gateway responses.
 - Alarms: DLQ not empty, process errors, ingest errors, API 5xx, rejected
   records, API p95 latency.
+- `infra/real.tfvars` holds the settings for a real account, among them three
+  probe functions (off by default) that try what each role must not do.
 
 ## Results
 
@@ -80,9 +83,9 @@ the first screen drifts from that evidence, the fixtures, the test suite or
 | Resources created by `terraform apply` | 164, in 95-100 s on a GitHub runner (4 runs) |
 | Records through the pipeline | 47,995 (4,126 stops + 7 x 6,267 speed readings), queue drained in 48-66 s on a GitHub runner (4 runs) |
 | Records rejected by validation | 14 (2 links per snapshot with no reading); all 4,126 stops pass |
-| Unit tests | 58 (moto for S3, SQS, DynamoDB, CloudWatch) |
+| Unit tests | 172 (moto for S3, SQS, DynamoDB, CloudWatch; stand-ins for the AWS and Terraform programs in the tests of the real-account script) |
 | Integration tests against the deployed stack | 14 |
-| Planted bugs caught (mutation check) | 28 of 28, required on every CI run; a control mutant must survive, so the check can fail |
+| Planted bugs caught (mutation check) | 37 of 37, required on every CI run; a control mutant must survive, so the check can fail |
 | Semgrep findings | 4 before, 0 after |
 | Trivy findings | 29 before (9 high, 6 medium, 14 low), 0 after, 3 accepted with a reason |
 | ZAP baseline + OpenAPI active scan | 0 fail, 0 warn in the cited runs, and CI fails on any Medium or High alert not ignored with a reason; one real 502 found and fixed (below) |
@@ -162,7 +165,7 @@ python scripts/mutate.py            # planted-bug check
 python scripts/check_readme.py --check
 ```
 
-The deployed stack needs Linux or WSL with Docker, Terraform 1.15.9 and the
+The stack on LocalStack needs Linux or WSL with Docker, Terraform 1.15.9 and the
 pinned deploy tools CI uses:
 
 ```bash
@@ -173,7 +176,11 @@ scripts/local.sh test               # unit, IAM check, integration
 scripts/local.sh down               # destroy and remove the containers
 ```
 
-Ingest and query by hand:
+One run in a real AWS account goes through `scripts/real_aws.sh` in AWS
+CloudShell, step by step: [docs/REAL_AWS.md](docs/REAL_AWS.md). It has not been
+done yet.
+
+Ingest and query by hand (LocalStack):
 
 ```bash
 awslocal lambda invoke --function-name sgtc-dev-ingest \
@@ -186,12 +193,12 @@ curl "http://localhost:4566/_aws/execute-api/$API/dev/v1/snapshots/20260929_1753
 
 ```
 src/transit/      ingest.py, process.py, api.py, quality.py, sources.py, geohash.py
-infra/            Terraform and the OpenAPI definition
+infra/            Terraform, the OpenAPI definition, probe/ (permission probe for a real account)
 fixtures/         captured DataMall pages (replay source)
 tests/unit/       moto-based tests
 tests/integration tests against the deployed stack
 scripts/          check_iam, mutate, bench_api, render_openapi, zap_summary, build_fixtures,
-                  check_readme, ci_evidence, local.sh
+                  check_readme, ci_evidence, local.sh; for a real account real_aws.sh and real_*.py
 results/          CI numbers quoted in this README, kept after the logs expire
 zap/rules.tsv     ZAP rule overrides, each with its reason
 docs/             DATA.md, SECURITY.md, REAL_AWS.md

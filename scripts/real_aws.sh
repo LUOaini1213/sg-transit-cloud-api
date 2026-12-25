@@ -27,9 +27,19 @@ TERRAFORM_SHA256=76edd0b22d2f27d3d2e097cd793209646f719cf60f02ff3af626b07361137da
 
 # $HOME in CloudShell keeps 1 GB between sessions; everything else is wiped.
 # The repository, Terraform's state and the results stay in $HOME. The programs
-# go to /tmp: the AWS provider alone takes 0.85 GB unpacked.
-WORK=${SGTC_WORK:-/tmp/sgtc}
-export TF_DATA_DIR="$WORK/terraform-data" CHECKPOINT_DISABLE=1 TF_IN_AUTOMATION=1
+# go to temporary space: the AWS provider alone takes 0.85 GB unpacked.
+NEED_MB=1500
+free_mb() { df -Pm "$1" | awk 'NR==2 {print $4}'; }
+find_work() { # the folder in use, else the first place with room
+  local d
+  for d in /tmp /aws/mde /var/tmp; do if [ -d "$d/sgtc/bin" ]; then echo "$d/sgtc"; return; fi; done
+  for d in /tmp /aws/mde /var/tmp; do
+    if [ -w "$d" ] && [ "$(free_mb "$d")" -ge "$NEED_MB" ]; then echo "$d/sgtc"; return; fi
+  done
+  echo /tmp/sgtc
+}
+WORK=${SGTC_WORK:-$(find_work)}
+export TF_DATA_DIR="$WORK/terraform-data" TMPDIR="$WORK/tmp" CHECKPOINT_DISABLE=1 TF_IN_AUTOMATION=1
 export AWS_PAGER="" AWS_DEFAULT_REGION=$REGION
 export REAL_REPORTS="$PWD/reports/real"
 PATH="$WORK/bin:$PATH"
@@ -47,7 +57,7 @@ confirm() { # confirm "what will happen": continues only on the exact word yes
 }
 
 in_cloudshell() {
-  [ "${AWS_EXECUTION_ENV:-}" = "CloudShell" ] || die "run this in AWS CloudShell, not on a computer with stored keys"
+  [ "${AWS_EXECUTION_ENV:-}" = CloudShell ] || [ "$HOME" = /home/cloudshell-user ] || die "run this in AWS CloudShell, not on a computer with stored keys"
   [ -z "${AWS_ENDPOINT_URL:-}" ] || die "AWS_ENDPOINT_URL is set; that points at an emulator"
   [ -z "${AWS_ACCESS_KEY_ID:-}" ] || die "AWS_ACCESS_KEY_ID is set; CloudShell does not need an access key"
   [ "${AWS_REGION:-}" = "$REGION" ] || die "CloudShell is open in ${AWS_REGION:-an unknown region}; switch the console to Singapore ($REGION) and open it again"
@@ -67,8 +77,6 @@ uptime_line() {
   fi
 }
 
-free_mb() { df -Pm "$1" | awk 'NR==2 {print $4}'; }
-
 cmd_tools() {
   local zip="terraform_${TERRAFORM_VERSION}_linux_amd64.zip" base="https://releases.hashicorp.com/terraform/$TERRAFORM_VERSION"
   local py="" v
@@ -78,7 +86,7 @@ cmd_tools() {
   - boto3, pytest and requests from PyPI, at the versions in requirements.txt.
   - Python 3.12 from Amazon's own package repository, only if CloudShell has nothing newer than 3.9.
 It costs nothing."
-  mkdir -p "$WORK/bin" "$WORK/download"
+  mkdir -p "$WORK/download"
   (
     cd "$WORK/download"
     curl -sSfLO "$base/$zip"
@@ -122,10 +130,10 @@ PY
   plan=$(aws freetier get-account-plan-state --region us-east-1 --query '[accountPlanType,accountPlanStatus]' --output text 2>/dev/null || echo "not available")
   say "Account plan $plan"
 
-  home_mb=$(free_mb "$HOME"); mkdir -p "$WORK"; work_mb=$(free_mb "$WORK")
-  say "Disk         $home_mb MB free in \$HOME (need 100), $work_mb MB free in $WORK (need 1500)"
+  home_mb=$(free_mb "$HOME"); work_mb=$(free_mb "$WORK")
+  say "Disk         $home_mb MB free in \$HOME (need 100), $work_mb MB free in $WORK (need $NEED_MB before 'plan')"
   [ "$home_mb" -ge 100 ] || { say "  BAD: free some space in \$HOME"; bad=1; }
-  [ "$work_mb" -ge 1500 ] || { say "  BAD: set SGTC_WORK to a folder with more space"; bad=1; }
+  [ "$work_mb" -ge "$NEED_MB" ] || [ -d "$TF_DATA_DIR/providers" ] || { say "  BAD: set SGTC_WORK to a folder with more space"; bad=1; }
 
   conc=$(aws lambda get-account-settings --query AccountLimit.ConcurrentExecutions --output text)
   say "Lambda       $conc concurrent executions allowed (need 10; the queue uses at most 5)"
@@ -173,8 +181,8 @@ cmd_guard() {
   [[ "$email" =~ ^[^[:space:]\"\\@]+@[^[:space:]\"\\@]+\.[^[:space:]\"\\@]+$ ]] || die "that does not look like an e-mail address"
   confirm "This creates the budget $BUDGET: US\$$limit a month, all services of this account.
 AWS e-mails you at 50 % and 100 % of the limit, and when the forecast passes it.
-It only warns: it does not stop anything, and AWS updates the figures a few times a
-day at most. What ends the cost is '$0 destroy'. The budget itself is free."
+It only warns: it does not stop anything, and AWS promises new figures only once a
+day. What ends the cost is '$0 destroy'. The budget itself is free."
   budget="{\"BudgetName\":\"$BUDGET\",\"BudgetLimit\":{\"Amount\":\"$limit\",\"Unit\":\"USD\"},\"TimeUnit\":\"MONTHLY\",\"BudgetType\":\"COST\"}"
   subs="[{\"SubscriptionType\":\"EMAIL\",\"Address\":\"$email\"}]"
   aws budgets create-budget --region us-east-1 --account-id "$account" --budget "$budget" \
@@ -186,6 +194,7 @@ day at most. What ends the cost is '$0 destroy'. The budget itself is free."
 }
 
 tf() { terraform -chdir=infra "$@"; }
+resources() { tf state list 2>/dev/null | grep -vc '^data\.' || true; } # how many Terraform knows of
 
 cmd_plan() {
   need_tools
@@ -197,14 +206,19 @@ cmd_plan() {
 }
 
 cmd_deploy() {
-  local n t0 status=0
+  local n t0 old status=0
   need_tools
   [ -f "$WORK/tfplan" ] || die "run '$0 plan' first"
   [ -f "$REAL_REPORTS/identity.json" ] || die "run '$0 check' first"
   n=$(tf show -json "$WORK/tfplan" | "$PY" -c 'import json,sys; print(sum("create" in r["change"]["actions"] for r in json.load(sys.stdin).get("resource_changes", [])))')
   confirm "This creates $n resources in your account, in $REGION.
 The whole run (deploy, load, test, measure, destroy) uses less than US\$0.50 at list price.
-Left running and unused it costs about US\$0.08 a day. See docs/REAL_AWS.md for the sums."
+Left running and unused it costs about US\$0.06 a day. See docs/REAL_AWS.md for the sums."
+  if [ -f "$REAL_REPORTS/outputs-destroyed.json" ]; then # results of an earlier run
+    old="$REAL_REPORTS/../real-until-$(date +%Y%m%d-%H%M%S)"
+    mkdir "$old"
+    find "$REAL_REPORTS" -maxdepth 1 -type f ! -name identity.json -exec mv {} "$old/" \;
+  fi
   # What the account looked like before, so that destroy can put it back.
   if [ ! -f "$REAL_REPORTS/before.json" ]; then
     aws apigateway get-account --query '{role: cloudwatchRoleArn}' --output json > "$REAL_REPORTS/before.json"
@@ -213,12 +227,11 @@ Left running and unused it costs about US\$0.08 a day. See docs/REAL_AWS.md for 
   fi
   date +%s > "$REAL_REPORTS/deployed_at"
   t0=$SECONDS
-  tf apply -input=false -parallelism=5 "$WORK/tfplan" | tee "$WORK/apply.log" || status=$?
+  tf apply -input=false -parallelism=5 "$WORK/tfplan" || status=$?
   rm -f "$WORK/tfplan"
   tf output -json > "$REAL_REPORTS/outputs.json"
   [ "$status" = 0 ] || die "apply failed part way. Some resources exist now: read the error above, then run '$0 plan' and '$0 deploy' again, or '$0 destroy'"
-  n=$(sed -n 's/.*Resources: \([0-9]*\) added.*/\1/p' "$WORK/apply.log" | tail -1)
-  printf '{"resources_added": %s, "seconds": %s, "started_at": "%s"}\n' "${n:-0}" "$((SECONDS - t0))" \
+  printf '{"resources_added": %s, "seconds": %s, "started_at": "%s"}\n' "$(resources)" "$((SECONDS - t0))" \
     "$(date -u -d "@$(cat "$REAL_REPORTS/deployed_at")" +%Y-%m-%dT%H:%M:%S+00:00)" > "$REAL_REPORTS/deploy.json"
   say ""
   say "API address, for a latency run from your own computer in Singapore:"
@@ -235,17 +248,18 @@ write units and 100 Lambda pages, about US\$0.04. Takes a few minutes."
 cmd_test() {
   local bad=0
   need_tools; need_stack
-  [ -f "$REAL_REPORTS/load.json" ] || die "run '$0 load' first"
+  grep -qs '"runs"' "$REAL_REPORTS/load.json" || die "no finished load; run '$0 load' first"
   confirm "This runs the integration tests and the refusal checks against the real API. It
 ingests one snapshot again and sends one page that cannot be processed, about US\$0.01.
 Takes 10 to 25 minutes, mostly waiting for that page to reach the DLQ and for the alarm.
 CloudShell closes after 20 to 30 minutes without a key press: press Enter now and then."
-  if [ -f "$REAL_REPORTS/integration.xml" ]; then
-    aws sqs purge-queue --queue-url "$(tf output -raw dlq_url)" # the bad page of the last test run
+  if [ -f "$REAL_REPORTS/integration.json" ]; then
+    # the bad page of the last test run
+    aws sqs purge-queue --queue-url "$(aws sqs get-queue-url --queue-name "$PREFIX-pages-dlq" --query QueueUrl --output text)"
     sleep 60
   fi
   STACK_TARGET=aws STACK_OUTPUTS="$REAL_REPORTS/outputs.json" LOAD_REPORT="$REAL_REPORTS/load.json" \
-    "$PY" -m pytest tests/integration -rA -s --junitxml="$REAL_REPORTS/integration.xml" || bad=1
+    TEST_REPORT="$REAL_REPORTS/integration.json" "$PY" -m pytest tests/integration -rA -s || bad=1
   "$PY" scripts/check_iam.py "$REAL_REPORTS/outputs.json" || bad=1
   "$PY" scripts/real_checks.py || bad=1
   [ "$bad" = 0 ] || die "something failed; see above. The stack is still up"
@@ -254,7 +268,7 @@ CloudShell closes after 20 to 30 minutes without a key press: press Enter now an
 cmd_measure() {
   need_tools; need_stack
   [ $# -gt 0 ] || set -- latency cold traces alarms metrics kms
-  confirm "This measures: $*. About 3,000 API requests, 10 short changes to the API function's
+  confirm "This measures: $*. About 1,300 API requests, 10 short changes to the API function's
 description to force cold starts, and a lowered alarm threshold for a few minutes, all put
 back afterwards. About US\$0.02. The alarms take 10 to 25 minutes: press Enter now and then."
   "$PY" scripts/real_measure.py "$@"
@@ -263,16 +277,16 @@ back afterwards. About US\$0.02. The alarms take 10 to 25 minutes: press Enter n
 cmd_evidence() {
   local dir
   "$PY" scripts/real_evidence.py "$@"
-  dir=$(ls -d results/aws-* | tail -1)
+  for dir in results/aws-*; do :; done # the last one is the newest
   tar czf "$HOME/sgtc-evidence.tar.gz" "$dir"
   say "To take it home: CloudShell menu Actions > Download file > sgtc-evidence.tar.gz"
 }
 
 cmd_destroy() {
-  local n t0 status=0 try prefix_url role
+  local n t0 status=0 t try role
   need_tools
   [ -d "$TF_DATA_DIR" ] || tf init -input=false -lockfile=readonly
-  n=$(tf state list 2>/dev/null | grep -vc '^data\.' || true)
+  n=$(resources)
   [ "$n" != 0 ] || die "Terraform's state is empty. '$0 leftovers' shows what is in the account"
   confirm "This deletes all $n resources of the stack with everything in them: buckets, tables,
 queues, logs. It cannot be undone. The recorded data stays in the repository.
@@ -282,17 +296,18 @@ The KMS key is scheduled for deletion and AWS removes it after 7 days."
     aws dynamodb update-continuous-backups --table-name "$PREFIX-$t" \
       --point-in-time-recovery-specification PointInTimeRecoveryEnabled=false >/dev/null 2>&1 || true
   done
+  [ -f "$REAL_REPORTS/destroy_count" ] || echo "$n" > "$REAL_REPORTS/destroy_count" # survives a second attempt
   t0=$SECONDS
   # S3 may still deliver an access log into a bucket that has just been emptied.
   for try in 1 2 3; do
     status=0
-    tf destroy -auto-approve -input=false -parallelism=5 -var-file=real.tfvars | tee "$WORK/destroy.log" || status=$?
+    tf destroy -auto-approve -input=false -parallelism=5 -var-file=real.tfvars || status=$?
     [ "$status" != 0 ] || break
     say "Attempt $try failed; trying again in 30 s."
     sleep 30
   done
   [ "$status" = 0 ] || die "destroy failed three times. Run it again; '$0 leftovers' shows what is still there"
-  printf '{"resources_destroyed": %s, "seconds": %s}\n' "$n" "$((SECONDS - t0))" > "$REAL_REPORTS/destroy.json"
+  printf '{"resources_destroyed": %s, "seconds": %s}\n' "$(cat "$REAL_REPORTS/destroy_count")" "$((SECONDS - t0))" > "$REAL_REPORTS/destroy.json"
 
   if [ -f "$REAL_REPORTS/before.json" ]; then
     role=$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["role"] or "")' "$REAL_REPORTS/before.json")
@@ -301,13 +316,12 @@ The KMS key is scheduled for deletion and AWS removes it after 7 days."
       say "API Gateway's earlier logging role is back."
     fi
     if [ "$(cat "$REAL_REPORTS/before_welcome")" = 0 ]; then
-      prefix_url=/aws/apigateway/welcome
-      aws logs delete-log-group --log-group-name "$prefix_url" 2>/dev/null || true
+      aws logs delete-log-group --log-group-name /aws/apigateway/welcome 2>/dev/null || true
     fi
   fi
   # Keep the measurements for 'evidence'; forget the stack.
-  mv "$REAL_REPORTS/outputs.json" "$REAL_REPORTS/outputs-destroyed.json"
-  rm -f "$REAL_REPORTS/deployed_at" "$REAL_REPORTS/before.json" "$REAL_REPORTS/before_welcome"
+  if deployed; then mv "$REAL_REPORTS/outputs.json" "$REAL_REPORTS/outputs-destroyed.json"; fi
+  (cd "$REAL_REPORTS" && rm -f deployed_at before.json before_welcome destroy_count)
   cmd_leftovers
 }
 
@@ -324,6 +338,7 @@ cmd=${1:-}
 case "$cmd" in
   tools | check | guard | plan | deploy | load | test | measure | evidence | destroy | leftovers)
     in_cloudshell
+    mkdir -p "$WORK/bin" "$TMPDIR"
     uptime_line
     "cmd_$cmd" "$@" ;;
   *) usage ;;

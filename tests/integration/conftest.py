@@ -30,6 +30,23 @@ else:
 os.environ.setdefault("AWS_DEFAULT_REGION", "ap-southeast-1")
 
 
+_outcomes = {}
+
+
+def pytest_runtest_logreport(report):
+    if report.when == "call" or report.outcome != "passed":  # a failed fixture never reaches "call"
+        _outcomes[report.nodeid.split("::", 1)[1]] = {"outcome": report.outcome, "seconds": round(report.duration, 1)}
+
+
+def pytest_sessionfinish():
+    """TEST_REPORT names a file for test names and outcomes. No failure texts:
+    they can quote addresses."""
+    if os.environ.get("TEST_REPORT"):
+        pathlib.Path(os.environ["TEST_REPORT"]).write_text(json.dumps({
+            "passed": sum(o["outcome"] == "passed" for o in _outcomes.values()), "total": len(_outcomes),
+            "tests": [{"test": name, **o} for name, o in _outcomes.items()]}, indent=2) + "\n")
+
+
 @pytest.fixture(scope="session")
 def out():
     raw = json.loads(pathlib.Path(os.environ["STACK_OUTPUTS"]).read_text())
