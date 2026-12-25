@@ -103,6 +103,18 @@ def test_refuses_to_run_anywhere_else(shell, env, says):
     assert r.returncode == 1 and says in r.stderr and r.calls == []
 
 
+def test_sydney_is_accepted_and_reaches_terraform_and_the_reports(shell):
+    """An account from the new sign-up in Singapore is tied to Sydney."""
+    work = shell.home.parent / "work" / "bin" / "terraform"
+    work.write_text(FAKE.replace('printf \'%s %s\\n\' "$(basename', 'printf \'%s \' "$TF_VAR_region $AWS_DEFAULT_REGION" >> "$CALLS"; printf \'%s %s\\n\' "$(basename', 1))
+    r = shell("check", AWS_REGION="ap-southeast-2")
+    assert r.returncode == 0 and "ap-southeast-2" in r.stdout, r.stderr
+    r = shell("deploy", answers="yes\n", AWS_REGION="ap-southeast-2")
+    assert r.returncode == 0 and "in ap-southeast-2" in r.stdout, r.stderr
+    applied = [c for c in r.calls if APPLY in c]
+    assert applied and all(c.startswith("ap-southeast-2 ap-southeast-2 ") for c in applied)
+
+
 @pytest.mark.parametrize("answer", ["", "\n", "y\n", "YES\n", "yes please\n", "no\n"])
 @pytest.mark.parametrize("command", ["tools", "guard", "deploy", "load", "test", "measure", "destroy"])
 def test_nothing_happens_without_the_word_yes(shell, command, answer):

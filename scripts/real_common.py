@@ -7,6 +7,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 # Raw results. Ignored by git: they hold the account id and the API address.
 # scripts/real_evidence.py writes the masked copy that may be committed.
+REGION = os.environ.get("AWS_DEFAULT_REGION", "ap-southeast-1")  # set by real_aws.sh
 REPORTS = pathlib.Path(os.environ.get("REAL_REPORTS", ROOT / "reports" / "real"))
 API_PAUSE_S = 0.125  # at most 8 requests a second; throttle_rate in infra/real.tfvars is 10
 

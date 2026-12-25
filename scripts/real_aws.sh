@@ -21,7 +21,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-REGION=ap-southeast-1
+# Singapore, or Sydney: an account made with the new AWS sign-up from Singapore can use Sydney only.
+# CloudShell sets AWS_REGION to the console's region and keeps a separate $HOME for each.
+REGION=${AWS_REGION:-ap-southeast-1}
+REGIONS="ap-southeast-1 ap-southeast-2"
 PREFIX=sgtc-dev
 BUDGET=sgtc-real-run-guard
 TEST_QUEUE=itest-alarm-probe # made and deleted by the integration tests; Terraform does not know it
@@ -44,7 +47,7 @@ find_work() { # the folder in use, else the first place with room
 }
 WORK=${SGTC_WORK:-$(find_work)}
 export TF_DATA_DIR="$WORK/terraform-data" TMPDIR="$WORK/tmp" CHECKPOINT_DISABLE=1 TF_IN_AUTOMATION=1
-export AWS_PAGER="" AWS_DEFAULT_REGION=$REGION
+export AWS_PAGER="" AWS_DEFAULT_REGION=$REGION TF_VAR_region=$REGION
 export REAL_REPORTS="$PWD/reports/real"
 STATE_COPY="$HOME/sgtc-state.tar.gz"
 PATH="$WORK/bin:$PATH"
@@ -66,7 +69,7 @@ in_cloudshell() {
   [ "${AWS_EXECUTION_ENV:-}" = CloudShell ] || [ "$HOME" = /home/cloudshell-user ] || die "run this in AWS CloudShell, not on a computer with stored keys"
   [ -z "${AWS_ENDPOINT_URL:-}" ] || die "AWS_ENDPOINT_URL is set; that points at an emulator"
   [ -z "${AWS_ACCESS_KEY_ID:-}" ] || die "AWS_ACCESS_KEY_ID is set; CloudShell does not need an access key"
-  [ "${AWS_REGION:-}" = "$REGION" ] || die "CloudShell is open in ${AWS_REGION:-an unknown region}; switch the console to Singapore ($REGION) and open it again"
+  case " $REGIONS " in *" ${AWS_REGION:-none} "*) ;; *) die "CloudShell is open in ${AWS_REGION:-an unknown region}; switch the console to Singapore (ap-southeast-1) or Sydney (ap-southeast-2) and open it again" ;; esac
 }
 
 need_tools() {

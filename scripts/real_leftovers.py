@@ -168,7 +168,7 @@ def main(argv=None):
         print(f"  {kind}: {name}")
     print("Also staying, free and not deletable: X-Ray traces (30 days), CloudWatch metric history, CloudTrail events.")
     if left and a.by_hand:
-        print("\nTo delete them in the AWS console, region Singapore, in this order:")
+        print(f"\nTo delete them in the AWS console, region {rc.REGION}, in this order:")
         print("\n".join(by_hand(left)))
     rc.save("leftovers", {"left_behind": left, "known_to_stay": staying})
     return 1 if left else 0

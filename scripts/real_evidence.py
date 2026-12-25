@@ -123,7 +123,7 @@ def render(date, data):
         return f"| {label} | {value} |"
     load, checks, cold, alarms, traces = (get(k) for k in ("load", "checks", "cold", "alarms", "traces"))
     lines = [f"# One run in a real AWS account, {date}", "",
-             "Region ap-southeast-1, driven from AWS CloudShell by `scripts/real_aws.sh`, settings in",
+             f"Region {rc.REGION}, driven from AWS CloudShell by `scripts/real_aws.sh`, settings in",
              "`infra/real.tfvars`. Written by `scripts/real_evidence.py` from the JSON files next to this page;",
              "identifiers are masked. The stack was up only for the run. \"missing\" means not measured.", "",
              "| | |", "|---|---|"]
