@@ -6,7 +6,7 @@ import boto3
 import pytest
 import requests
 
-from conftest import ROOT, fixture_no_reading, invoke, queue_depth, wait_until
+from conftest import ROOT, SLOW, drained, fixture_no_reading, invoke, queue_depth, wait_until
 
 spec = importlib.util.spec_from_file_location("check_iam", ROOT / "scripts" / "check_iam.py")
 check_iam = importlib.util.module_from_spec(spec)
@@ -91,7 +91,7 @@ def test_gateway_responses_declared(out):
 def test_reingest_is_idempotent(out, ingested):
     before = count(out["tables"]["speeds"])
     invoke(out["functions"]["ingest"], {"dataset": "TrafficSpeedBands", "snapshot": "20260929_1753"})
-    wait_until(lambda: queue_depth(out["queue_url"]) == 0, 300, 3, "queue to drain")
+    wait_until(lambda: drained(out["queue_url"]), 300, 3, "queue to drain")
     assert count(out["tables"]["speeds"]) == before
 
 
@@ -102,21 +102,22 @@ def test_custom_metrics(out, ingested, manifest):
     def rejected_sum():
         r = cw.get_metric_statistics(Namespace="SgTransit", MetricName="RecordsRejected",
                                      Dimensions=[{"Name": "Dataset", "Value": "TrafficSpeedBands"}],
-                                     StartTime=time.time() - 3600, EndTime=time.time() + 60,
+                                     StartTime=time.time() - 6 * 3600, EndTime=time.time() + 60,
                                      Period=3600, Statistics=["Sum"])
         return sum(p["Sum"] for p in r["Datapoints"])
     # Metrics count deliveries, not unique pages: SQS is at-least-once and the
     # idempotency test re-ingests a snapshot. Exact counts come from the meta
     # table (see the congestion checks); here the metric must cover them.
+    wait_until(lambda: rejected_sum() >= expected, 60 * SLOW, 5, f"RecordsRejected to reach {expected}")
     got = rejected_sum()
-    assert got >= expected, got
     print(f"\nRecordsRejected metric sum {got:.0f} for {expected} unique rejected records")
 
 
 def test_structured_logs(out, ingested):
     logs = boto3.client("logs")
-    ev = logs.filter_log_events(logGroupName=f"/aws/lambda/{out['functions']['process']}",
-                                filterPattern="page_processed")["events"]
+    # AWS may answer with an empty page and a token, so read every page.
+    ev = [e for p in logs.get_paginator("filter_log_events").paginate(
+        logGroupName=f"/aws/lambda/{out['functions']['process']}", filterPattern="page_processed") for e in p["events"]]
     parsed = [json.loads(e["message"][e["message"].index("{"):]) for e in ev if "{" in e["message"]]
     assert parsed and all({"dataset", "snapshot", "page", "accepted", "rejected"} <= p.keys() for p in parsed)
 
@@ -125,6 +126,10 @@ def test_poison_message_goes_to_dlq_and_alarms(out, ingested):
     sqs, sns, cw = boto3.client("sqs"), boto3.client("sns"), boto3.client("cloudwatch")
     probe = sqs.create_queue(QueueName="itest-alarm-probe")["QueueUrl"]
     probe_arn = sqs.get_queue_attributes(QueueUrl=probe, AttributeNames=["QueueArn"])["Attributes"]["QueueArn"]
+    # On AWS a queue refuses SNS unless its policy lets the topic in.
+    sqs.set_queue_attributes(QueueUrl=probe, Attributes={"Policy": json.dumps({"Version": "2012-10-17", "Statement": [{
+        "Effect": "Allow", "Principal": {"Service": "sns.amazonaws.com"}, "Action": "sqs:SendMessage",
+        "Resource": probe_arn, "Condition": {"ArnEquals": {"aws:SourceArn": out["alarm_topic_arn"]}}}]})})
     sub = sns.subscribe(TopicArn=out["alarm_topic_arn"], Protocol="sqs", Endpoint=probe_arn)["SubscriptionArn"]
     try:
         sqs.send_message(QueueUrl=out["queue_url"], MessageBody=json.dumps(
@@ -132,14 +137,14 @@ def test_poison_message_goes_to_dlq_and_alarms(out, ingested):
              "raw_key": "raw/TrafficSpeedBands/does-not-exist.json", "page": 0}))
         msgs = wait_until(lambda: sqs.receive_message(QueueUrl=out["dlq_url"], MaxNumberOfMessages=1,
                                                       VisibilityTimeout=0, AttributeNames=["All"])
-                          .get("Messages"), 420, 5, "poison message in DLQ")
+                          .get("Messages"), 420 * SLOW, 5, "poison message in DLQ")
         assert int(msgs[0]["Attributes"]["ApproximateReceiveCount"]) >= 1
-        alarm = f"sgtc-dev-dlq-not-empty"
+        alarm = f"{out['name_prefix']}-dlq-not-empty"
 
         def state():
             a = cw.describe_alarms(AlarmNames=[alarm])["MetricAlarms"]
             return a and a[0]["StateValue"] == "ALARM"
-        wait_until(state, 300, 10, "DLQ alarm to fire")
+        wait_until(state, 300 * SLOW, 10, "DLQ alarm to fire")
 
         def notified():
             for m in sqs.receive_message(QueueUrl=probe, MaxNumberOfMessages=10, WaitTimeSeconds=1).get("Messages", []):
@@ -171,8 +176,8 @@ def test_encryption_and_schedules_as_declared(out):
         rule = s3.get_bucket_encryption(Bucket=b)["ServerSideEncryptionConfiguration"]["Rules"][0]
         assert rule["ApplyServerSideEncryptionByDefault"]["SSEAlgorithm"] == "aws:kms"
         assert s3.get_bucket_versioning(Bucket=b)["Status"] == "Enabled"
-    rules = ev.list_rules(NamePrefix="sgtc-dev-ingest")["Rules"]
-    assert {r["Name"] for r in rules} == {"sgtc-dev-ingest-speeds", "sgtc-dev-ingest-stops"}
+    rules = ev.list_rules(NamePrefix=f"{out['name_prefix']}-ingest")["Rules"]
+    assert {r["Name"] for r in rules} == {f"{out['name_prefix']}-ingest-speeds", f"{out['name_prefix']}-ingest-stops"}
     assert {r["State"] for r in rules} == {"DISABLED"}
 
 
