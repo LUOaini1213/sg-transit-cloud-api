@@ -93,7 +93,8 @@ What the commands do in detail:
 - `guard` creates an AWS Budgets budget that e-mails you at 50 % and 100 % of the
   limit. It asks for the address and stores it nowhere in CloudShell or in the
   repository. The default limit is US$1 for the whole account, because a
-  forgotten stack costs about US$1.90 a month and would never reach a higher one.
+  forgotten stack costs about US$1.90 a month and would never reach a higher one;
+  with US$1 the first e-mail comes after about a week.
   Credits and refunds are left out of the count: an account that pays with
   credits would otherwise show US$0. The budget also has a forecast warning, but
   AWS makes no forecast before about 5 weeks of use. The budget only warns, and

@@ -198,6 +198,8 @@ def test_reset_clears_what_an_interrupted_test_left(account):
     cw = Alarm("ALARM", "ALARM", "OK")
     assert rm.reset(out, cw, sqs, timeout=5, step=0, wait=0) is None
     assert rm.depth(sqs, out["dlq_url"]) == 0 and rm.depth(sqs, old) == 0 and cw.states == ["OK"]
+    sqs.delete_queue(QueueUrl=old)
+    assert rm.reset(out, cw, sqs, timeout=0, step=0, wait=0) is None, "nothing left over is the usual case"
 
 
 def test_reset_keeps_pages_that_really_failed(account):

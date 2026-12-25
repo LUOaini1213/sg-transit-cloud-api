@@ -181,7 +181,8 @@ PY
   fi
   [ "$bad" = 0 ] || die "see BAD above"
   case "$STACK" in
-    none | up) say "All good."; next guard ;;
+    none) say "All good."; next guard ;;
+    up) say "All good."; say ""; say "Done. Go on where you stopped, or end it with '$0 destroy'." ;;
     *) say "The account is fine, but the stack is not:"; stack_line ;;
   esac
 }

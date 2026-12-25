@@ -199,7 +199,8 @@ def test_a_deploy_that_was_cut_off_is_known_and_can_go_on(shell):
     d = json.loads((shell.reports / "deploy.json").read_text())
     assert [(a["resources_before"], a["resources_after"], a["exit_status"]) for a in d["attempts"]] == [(0, 1, None), (1, 2, 0)]
     assert d["attempts"][0]["seconds"] is None and d["started_at"] == d["attempts"][0]["started_at"]
-    assert "has been up for" in shell("check").stdout
+    r = shell("check")
+    assert "has been up for" in r.stdout and "Go on where you stopped" in r.last
 
 
 def test_deploy_leaves_a_copy_of_the_state_to_download(shell):
