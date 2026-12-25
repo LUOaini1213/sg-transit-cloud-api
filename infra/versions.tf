@@ -21,18 +21,14 @@ terraform {
 provider "aws" {
   region = var.region
   default_tags {
-    tags = {
-      Project     = var.project
-      Environment = var.environment
-      ManagedBy   = "terraform"
-    }
+    tags = local.tags
   }
 }
 
 # Same account and region, but without default_tags. LocalStack 4.14 stores
 # alarm tags and then fails to serialize DescribeAlarms (KeyError 'Tags' in
 # its serializer), which hangs terraform. Alarms use this provider; on a real
-# account they could use the default one.
+# account var.tag_alarms puts the tags back.
 provider "aws" {
   alias  = "untagged"
   region = var.region

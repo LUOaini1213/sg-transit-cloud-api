@@ -63,6 +63,13 @@ resource "aws_lambda_event_source_mapping" "pages" {
   function_name           = aws_lambda_function.fn["process"].arn
   batch_size              = 5
   function_response_types = ["ReportBatchItemFailures"]
+
+  dynamic "scaling_config" {
+    for_each = var.process_max_concurrency == null ? [] : [var.process_max_concurrency]
+    content {
+      maximum_concurrency = scaling_config.value
+    }
+  }
 }
 
 # ---------- EventBridge schedules ----------

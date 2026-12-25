@@ -35,6 +35,7 @@ locals {
 
 resource "aws_cloudwatch_metric_alarm" "a" {
   provider            = aws.untagged
+  tags                = var.tag_alarms ? local.tags : null
   for_each            = local.alarms
   alarm_name          = "${local.name}-${each.key}"
   alarm_description   = each.value.text
@@ -53,6 +54,7 @@ resource "aws_cloudwatch_metric_alarm" "a" {
 
 resource "aws_cloudwatch_metric_alarm" "api_latency" {
   provider            = aws.untagged
+  tags                = var.tag_alarms ? local.tags : null
   alarm_name          = "${local.name}-api-latency-p95"
   alarm_description   = "API p95 latency above 1 s over 5 minutes."
   namespace           = "AWS/ApiGateway"

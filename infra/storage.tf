@@ -99,12 +99,14 @@ resource "aws_s3_bucket_logging" "replay" {
   bucket        = aws_s3_bucket.replay.id
   target_bucket = aws_s3_bucket.logs.id
   target_prefix = "replay/"
+  depends_on    = [aws_s3_bucket_policy.tls_only] # it lets S3 write the logs
 }
 
 resource "aws_s3_bucket_logging" "lake" {
   bucket        = aws_s3_bucket.lake.id
   target_bucket = aws_s3_bucket.logs.id
   target_prefix = "lake/"
+  depends_on    = [aws_s3_bucket_policy.tls_only]
 }
 
 # TLS-only access to every bucket.
@@ -127,6 +129,31 @@ data "aws_iam_policy_document" "tls_only" {
       test     = "Bool"
       variable = "aws:SecureTransport"
       values   = ["false"]
+    }
+  }
+  # New buckets have ACLs off, so S3 can write access logs only if the log
+  # bucket's policy allows it. Without this statement AWS accepts the logging
+  # configuration and delivers nothing.
+  dynamic "statement" {
+    for_each = each.key == "logs" ? [1] : []
+    content {
+      sid       = "AccessLogDelivery"
+      actions   = ["s3:PutObject"]
+      resources = ["${each.value}/*"]
+      principals {
+        type        = "Service"
+        identifiers = ["logging.s3.amazonaws.com"]
+      }
+      condition {
+        test     = "ArnLike"
+        variable = "aws:SourceArn"
+        values   = [aws_s3_bucket.replay.arn, aws_s3_bucket.lake.arn]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "aws:SourceAccount"
+        values   = [local.account_id]
+      }
     }
   }
 }
