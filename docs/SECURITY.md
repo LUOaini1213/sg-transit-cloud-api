@@ -104,6 +104,9 @@ is not listed in `zap/rules.tsv` fails the job.
 - **Queue messages** are pointers into the raw zone. The process Lambda
   refuses a key outside `raw/<dataset>/` or containing `..`, even if the
   object exists.
+- **Throttling** is set per method on the stage: 50 requests a second by default,
+  10 in the settings for a real account, where every request costs money. AWS
+  treats it as a target, not a guarantee.
 - **CORS** is off unless `cors_origin` is set, and then only that one origin
   is echoed.
 - **Supply chain.** GitHub Actions are pinned to commit SHAs; Terraform and

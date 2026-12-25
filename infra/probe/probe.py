@@ -13,7 +13,12 @@ control that must be allowed, so a probe that cannot reach AWS at all is not
 mistaken for one that was refused. Reads aim at objects and items that exist:
 S3 also answers 403 for a missing object when the caller may not list the
 bucket, which would look like a refusal by policy.
+
+AWS names the action it refused, and it has to be the one the row is about. If
+the API role were allowed s3:GetObject by mistake, reading a raw page would
+still end in AccessDenied, because the role may not use the key through S3.
 """
+import base64
 import json
 import os
 import re
@@ -30,6 +35,12 @@ def _put(table_env, item):
 
 def _direct_kms(c, e):
     return c("kms").generate_data_key(KeyId=os.environ["KMS_KEY_ID"], KeySpec="AES_256")
+
+
+def _direct_decrypt(c, e):
+    """On a few bytes that scripts/real_checks.py encrypted with the same key.
+    The API role has kms:Decrypt, so only the kms:ViaService condition can refuse."""
+    return c("kms").decrypt(KeyId=os.environ["KMS_KEY_ID"], CiphertextBlob=base64.b64decode(e["ciphertext"]))
 
 
 def _send(c, e):
@@ -62,7 +73,7 @@ CHECKS = {
          lambda c, e: c("dynamodb").scan(TableName=os.environ["STOPS_TABLE"], Limit=1)),
         ("deny", "s3:GetObject", "read a raw page", _raw_page),
         ("deny", "sqs:SendMessage", "put a message on the page queue", _send),
-        ("deny", "kms:GenerateDataKey", "use the key directly", _direct_kms),
+        ("deny", "kms:Decrypt", "use the key directly, not through a service", _direct_decrypt),
     ],
     "ingest": [
         ("allow", "s3:GetObject", "read the replay manifest (control)", _replay_manifest),
@@ -100,24 +111,37 @@ def reason(message):
     return m.group(0) if m else None
 
 
-def attempt(expect, call, clients, event):
-    """allowed, refused or error. Only an access-denied code counts as refused:
-    a missing table or a time-out proves nothing about permissions."""
+def refused_action(message):
+    """The action in "... is not authorized to perform: s3:GetObject on resource ..."."""
+    m = re.search(r"not authorized to perform:?\s+([a-z0-9-]+:[A-Za-z]+)", message or "")
+    return m.group(1) if m else None
+
+
+def attempt(expect, action, call, clients, event):
+    """allowed, refused, or what else happened. Refused needs an access-denied
+    code (a missing table or a time-out proves nothing about permissions) and
+    the right action in the message (SQS writes it in lower case)."""
+    named = None
     try:
         call(clients, event)
         outcome, code, why = "allowed", None, None
     except Exception as exc:
         err = (getattr(exc, "response", None) or {}).get("Error", {})
-        code = err.get("Code") or type(exc).__name__
-        outcome = "refused" if code in REFUSED else "error"
-        why = reason(err.get("Message"))
-    return {"outcome": outcome, "code": code, "reason": why,
+        code, why = err.get("Code") or type(exc).__name__, reason(err.get("Message"))
+        named = refused_action(err.get("Message"))
+        if code not in REFUSED:
+            outcome = "error"
+        elif (named or "").lower() == action.lower():
+            outcome = "refused"
+        else:
+            outcome = "refused for another reason" if named else "refused, action not named"
+    return {"outcome": outcome, "code": code, "reason": why, "refused_action": named,
             "ok": outcome == {"allow": "allowed", "deny": "refused"}[expect]}
 
 
 def run(role, event, clients=boto3.client):
     return [{"role": role, "expect": expect, "action": action, "what": what,
-             **attempt(expect, call, clients, event)}
+             **attempt(expect, action, call, clients, event)}
             for expect, action, what, call in CHECKS[role]]
 
 

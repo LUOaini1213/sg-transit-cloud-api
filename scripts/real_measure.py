@@ -10,6 +10,7 @@
     traces     what X-Ray recorded for the API
     kms        which role used the key, through which service, from CloudTrail
     metrics    CloudWatch's own numbers for the same traffic
+    reset      before the integration tests: clear what an interrupted test left
 
 Each step writes reports/real/<step>.json (not committed; it holds the account
 id). Usage: python scripts/real_measure.py <step> [<step> ...]
@@ -30,6 +31,12 @@ import bench_api  # noqa: E402
 import real_common as rc  # noqa: E402
 
 COLD_RUNS, WARM_PER_COLD = 10, 5
+COLD_MARK = "cold start measurement"
+# What the tests themselves put on the page queue: the bad page of
+# tests/integration/test_deployed.py, and the message of infra/probe/probe.py
+# if a role was allowed to send it.
+TEST_PAGE, PROBE_MESSAGE = "raw/TrafficSpeedBands/does-not-exist.json", "permission-probe"
+TEST_QUEUE = "itest-alarm-probe"
 API_EVENT = {"httpMethod": "GET", "resource": "/v1/stops/{code}", "pathParameters": {"code": "01012"}}
 
 
@@ -122,9 +129,11 @@ def cold(out, lam=None, runs=COLD_RUNS, warm=WARM_PER_COLD):
         return {**parse_report(base64.b64decode(r["LogResult"]).decode()), "client_ms": round(client_ms, 1)}
 
     original = lam.get_function_configuration(FunctionName=fn).get("Description", "")
+    if original.startswith(COLD_MARK):  # left by a run that was cut off; Terraform sets none
+        original = ""
     try:
         for i in range(runs):
-            lam.update_function_configuration(FunctionName=fn, Description=f"cold start measurement {i}")
+            lam.update_function_configuration(FunctionName=fn, Description=f"{COLD_MARK} {i}")
             lam.get_waiter("function_updated_v2").wait(FunctionName=fn, WaiterConfig={"Delay": 1, "MaxAttempts": 60})
             colds.append(call())
             warms += [call() for _ in range(warm)]
@@ -183,8 +192,10 @@ def with_threshold(alarm, threshold):
 def p95_alarm(out, cw, hit, timeout=780, step=10, low=1.0):
     """The alarm watches the real p95 of real requests. Its threshold is 1 s,
     which a healthy API does not reach, so the threshold (not the metric, and
-    not the state) is lowered for the test and then put back."""
-    name = f"{out['name_prefix']}-api-latency-p95"
+    not the state) is lowered for the test and then put back. The value to put
+    back comes from Terraform, not from the alarm: a run that was cut off in
+    the middle has left the low one there."""
+    name, normal = f"{out['name_prefix']}-api-latency-p95", float(out["latency_threshold_ms"])
     alarm = cw.describe_alarms(AlarmNames=[name])["MetricAlarms"][0]
 
     def reached(state):
@@ -192,16 +203,20 @@ def p95_alarm(out, cw, hit, timeout=780, step=10, low=1.0):
             hit()
             return alarm_state(cw, name) == state
         return check
+    if alarm["Threshold"] != normal or alarm["StateValue"] == "ALARM":
+        cw.put_metric_alarm(**with_threshold(alarm, normal))
+        print(f"  {name}: was {alarm['StateValue']} at {alarm['Threshold']:.0f} ms, set to {normal:.0f} ms, waiting for OK first")
+        rc.wait_until(reached("OK"), timeout, step, f"OK on {name}")
     try:
         cw.put_metric_alarm(**with_threshold(alarm, low))
-        print(f"  {name}: threshold {alarm['Threshold']:.0f} ms -> {low:.0f} ms, waiting for ALARM (up to {timeout} s)")
+        print(f"  {name}: threshold {normal:.0f} ms -> {low:.0f} ms, waiting for ALARM (up to {timeout} s)")
         _, up = rc.wait_until(reached("ALARM"), timeout, step, f"ALARM on {name}")
     finally:
-        cw.put_metric_alarm(**with_threshold(alarm, alarm["Threshold"]))
-    print(f"  threshold back to {alarm['Threshold']:.0f} ms, waiting for OK")
+        cw.put_metric_alarm(**with_threshold(alarm, normal))
+    print(f"  threshold back to {normal:.0f} ms, waiting for OK")
     _, down = rc.wait_until(reached("OK"), timeout, step, f"OK on {name}")
     return {"alarm": "api-latency-p95", "statistic": alarm.get("ExtendedStatistic"),
-            "threshold_ms": alarm["Threshold"], "threshold_during_test_ms": low,
+            "threshold_ms": normal, "threshold_during_test_ms": low,
             "seconds_to_alarm": up, "seconds_to_ok": down, "transitions": alarm_history(cw, name)}
 
 
@@ -212,10 +227,69 @@ def dlq_alarm(out, cw, sqs, timeout=780, step=10):
     name = f"{out['name_prefix']}-dlq-not-empty"
     if not any(t["to"] == "ALARM" for t in alarm_history(cw, name)):
         raise RuntimeError("the DLQ alarm has never fired; run the integration tests first")
+    was = alarm_state(cw, name)
     sqs.purge_queue(QueueUrl=out["dlq_url"])
     print(f"  {name}: DLQ emptied, waiting for OK (up to {timeout} s)")
     _, down = rc.wait_until(lambda: alarm_state(cw, name) == "OK", timeout, step, f"OK on {name}")
-    return {"alarm": "dlq-not-empty", "seconds_to_ok": down, "transitions": alarm_history(cw, name)}
+    # In a second run the alarm is OK already, and "0 s to OK" would be no measurement.
+    return {"alarm": "dlq-not-empty", "seconds_to_ok": down if was == "ALARM" else None, "transitions": alarm_history(cw, name)}
+
+
+def depth(sqs, url):
+    a = sqs.get_queue_attributes(QueueUrl=url, AttributeNames=[
+        "ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible"])["Attributes"]
+    return sum(map(int, a.values()))
+
+
+def from_the_tests(body):
+    try:
+        return body == PROBE_MESSAGE or json.loads(body).get("raw_key") == TEST_PAGE
+    except (ValueError, AttributeError):
+        return False
+
+
+def take_test_pages(sqs, url, wait=2):
+    """Delete the tests' own messages from the DLQ. Returns (deleted, others);
+    the others are put back untouched, because they are real failures."""
+    deleted, others = 0, []
+    try:
+        while True:
+            got = sqs.receive_message(QueueUrl=url, MaxNumberOfMessages=10, VisibilityTimeout=120, WaitTimeSeconds=wait)
+            if not got.get("Messages"):
+                return deleted, len(others)
+            for m in got["Messages"]:
+                if from_the_tests(m["Body"]):
+                    sqs.delete_message(QueueUrl=url, ReceiptHandle=m["ReceiptHandle"])
+                    deleted += 1
+                else:
+                    others.append(m["ReceiptHandle"])
+    finally:
+        for handle in others:
+            sqs.change_message_visibility(QueueUrl=url, ReceiptHandle=handle, VisibilityTimeout=0)
+
+
+def reset(out, cw=None, sqs=None, timeout=780, step=10, wait=2):
+    """The integration tests expect an empty DLQ and an alarm that is not on yet.
+    A test run that CloudShell cut off leaves its bad page on the way to the DLQ
+    or in it, the alarm on, and perhaps the old alarm message in its own queue,
+    which the next run would take for a new one. With nothing left over this
+    takes a few seconds."""
+    cw, sqs, name = cw or boto3.client("cloudwatch"), sqs or boto3.client("sqs"), f"{out['name_prefix']}-dlq-not-empty"
+    if depth(sqs, out["queue_url"]):
+        print(f"  a page is still in the queue; it is done or in the DLQ within about 5 minutes (waiting up to {timeout} s)")
+    rc.wait_until(lambda: depth(sqs, out["queue_url"]) == 0, timeout, step, "empty page queue")
+    deleted, others = take_test_pages(sqs, out["dlq_url"], wait)
+    if deleted:
+        print(f"  removed {deleted} message(s) of an earlier test run from the DLQ")
+    if others:
+        raise RuntimeError(f"{others} page(s) of the recorded data are in the DLQ, so processing failed. They were left there")
+    if alarm_state(cw, name) == "ALARM":
+        print(f"  {name} is still on from an earlier run, waiting for it to clear (up to {timeout} s)")
+    rc.wait_until(lambda: alarm_state(cw, name) != "ALARM", timeout, step, f"end of ALARM on {name}")
+    try:
+        sqs.purge_queue(QueueUrl=sqs.get_queue_url(QueueName=TEST_QUEUE)["QueueUrl"])
+    except (sqs.exceptions.QueueDoesNotExist, sqs.exceptions.PurgeQueueInProgress):
+        pass  # the usual case, or purged less than a minute ago
 
 
 def alarms(out):
@@ -319,7 +393,7 @@ def metrics(out, cw=None, hours=6):
 
 def latency(out, n=200):
     path = rc.REPORTS / "latency-in-region.json"
-    failed = bench_api.main(out["invoke_url"], n, str(path))
+    failed = bench_api.main(out["invoke_url"], n, str(path), rc.API_PAUSE_S)
     if failed:
         raise RuntimeError("some requests failed; see the table above")
     return None  # bench_api wrote the file
@@ -329,7 +403,7 @@ def main(argv):
     out = rc.outputs()
     steps = {"load": lambda: load(out, rc.manifest()), "latency": lambda: latency(out), "cold": lambda: cold(out),
              "alarms": lambda: alarms(out), "traces": lambda: traces(out), "kms": lambda: kms(out),
-             "metrics": lambda: metrics(out)}
+             "metrics": lambda: metrics(out), "reset": lambda: reset(out)}
     if not argv or any(a not in steps for a in argv):
         print(f"usage: real_measure.py {'|'.join(steps)} ...")
         return 2

@@ -66,7 +66,8 @@ expected page count.
 - Alarms: DLQ not empty, process errors, ingest errors, API 5xx, rejected
   records, API p95 latency.
 - `infra/real.tfvars` holds the settings for a real account, among them three
-  probe functions (off by default) that try what each role must not do.
+  probe functions (off by default) that try what each role must not do, and a
+  lower request limit, because there every request costs money.
 
 ## Results
 
@@ -83,9 +84,9 @@ the first screen drifts from that evidence, the fixtures, the test suite or
 | Resources created by `terraform apply` | 164, in 95-100 s on a GitHub runner (4 runs) |
 | Records through the pipeline | 47,995 (4,126 stops + 7 x 6,267 speed readings), queue drained in 48-66 s on a GitHub runner (4 runs) |
 | Records rejected by validation | 14 (2 links per snapshot with no reading); all 4,126 stops pass |
-| Unit tests | 172 (moto for S3, SQS, DynamoDB, CloudWatch; stand-ins for the AWS and Terraform programs in the tests of the real-account script) |
+| Unit tests | 210 (moto for S3, SQS, DynamoDB, CloudWatch; stand-ins for the AWS and Terraform programs in the tests of the real-account script) |
 | Integration tests against the deployed stack | 14 |
-| Planted bugs caught (mutation check) | 37 of 37, required on every CI run; a control mutant must survive, so the check can fail |
+| Planted bugs caught (mutation check) | 47 of 47, required on every CI run; a control mutant must survive, so the check can fail |
 | Semgrep findings | 4 before, 0 after |
 | Trivy findings | 29 before (9 high, 6 medium, 14 low), 0 after, 3 accepted with a reason |
 | ZAP baseline + OpenAPI active scan | 0 fail, 0 warn in the cited runs, and CI fails on any Medium or High alert not ignored with a reason; one real 502 found and fixed (below) |

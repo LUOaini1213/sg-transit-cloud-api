@@ -6,51 +6,113 @@ the procedure for one short run in a real AWS account, and the places where its
 results will go. Until `results/aws-<date>/` exists, every result below says
 "missing".
 
-The run takes about 90 minutes, costs less than US$0.50 at list price and ends
+The run takes about two hours, costs less than US$0.50 at list price and ends
 with everything deleted. It runs in AWS CloudShell in Singapore
 (ap-southeast-1). CloudShell uses the console sign-in, so no access key is
 created, and nothing is installed on your own computer.
 
 ## Steps
 
-Get the repository into CloudShell (`git clone`, or Actions > Upload file), then:
+### Get the project into CloudShell
 
-| | Command | What it does | Cost |
-|---|---|---|---|
-| 1 | `scripts/real_aws.sh tools` | Downloads Terraform 1.15.9 from HashiCorp's release server and checks its SHA-256 against the value in the script and against HashiCorp's list; installs boto3, pytest and requests at the versions in `requirements.txt`, and Python 3.12 from Amazon's repository if CloudShell has nothing newer than 3.9 | free |
-| 2 | `scripts/real_aws.sh check` | Shows account (masked), region, disk space, Lambda quota, and anything of this name already there. Changes nothing | free |
-| 3 | `scripts/real_aws.sh guard` | Creates a monthly budget that e-mails you. Asks for the address and stores it nowhere in the repository or in CloudShell | free |
-| 4 | `scripts/real_aws.sh plan` | Shows what Terraform would create | free |
-| 5 | `scripts/real_aws.sh deploy` | Applies exactly that plan | see below |
-| 6 | `scripts/real_aws.sh load` | Sends the recorded data through the pipeline and times it | |
-| 7 | `scripts/real_aws.sh test` | Integration tests, IAM check and refusal checks against the real API | |
-| 8 | `scripts/real_aws.sh measure` | Latency, cold starts, alarms, traces, metrics, KMS use | |
-| 9 | `scripts/real_aws.sh destroy` | Deletes everything, then looks for leftovers | ends the cost |
-| 10 | `scripts/real_aws.sh evidence` | Writes the masked results and a file to download. Also works before `destroy`; run last, it includes the clean-up | free |
+1. On your own computer, in the folder of this repository, pack the branch into
+   one file (about 1 MB):
 
+   ```bash
+   git archive --format=tar.gz --prefix=sg-transit-cloud-api/ -o ../cloud.tar.gz feature/real-aws
+   ```
+
+   Once the branch is merged, leave out steps 1 and 5 and run `git clone` with
+   the address of the repository in CloudShell instead. Before that, a clone does
+   not contain these scripts.
+2. Sign in to the AWS console. A user with administrator rights is better than
+   the root user; both work.
+3. At the top right, choose the region **Asia Pacific (Singapore) ap-southeast-1**.
+4. Open CloudShell: the `>_` icon in the top bar. Use the tab that opens. Do not
+   choose "Create VPC environment": such an environment deletes its home folder
+   when it times out, and Terraform's state is in there.
+5. In CloudShell, **Actions > Upload file**, choose `cloud.tar.gz`, and when it is
+   uploaded type
+
+   ```bash
+   tar xzf cloud.tar.gz && cd sg-transit-cloud-api
+   ```
+
+### Run it
+
+Type the commands in this order. A good step ends with `Done. Next: ...`, which
+names the next command. If the last line starts with `STOP:`, read it: it says
+what to do. The times are guesses, because nothing has been timed on AWS yet.
+
+| | Command | You answer | Takes about | A good run also says |
+|---|---|---|---|---|
+| 6 | `scripts/real_aws.sh tools` | `yes` | 2 min | `Terraform v1.15.9` |
+| 7 | `scripts/real_aws.sh check` | | 20 s | `All good.` |
+| 8 | `scripts/real_aws.sh guard` | Enter for a limit of US$1, your e-mail address, `yes` | 1 min | `Budget set.` |
+| 9 | `scripts/real_aws.sh plan` | | 2 min | `Plan: 167 to add, 0 to change, 0 to destroy.` |
+| 10 | `scripts/real_aws.sh deploy` | `yes`. **Cost starts here** | 5 to 10 min | `Apply complete!` |
+| 11 | **Actions > Download file**, `/home/cloudshell-user/sgtc-state.tar.gz` | | 1 min | the file is on your computer |
+| 12 | `scripts/real_aws.sh load` | `yes` | 5 min | `"dlq_messages": 0` |
+| 13 | `scripts/real_aws.sh test`, **stay at the keyboard** | `yes` | 10 to 25 min | `14 passed`, `0 failed` |
+| 14 | `scripts/real_aws.sh measure`, **stay at the keyboard** | `yes` | 20 to 35 min | |
+| 15 | `scripts/real_aws.sh destroy` | `yes`. **Cost ends here** | 5 to 10 min | `Left behind (0)`, `The cost has ended.` |
+| 16 | `scripts/real_aws.sh evidence` | | 10 s | `masked and searched again: clean` |
+| 17 | **Actions > Download file**, `/home/cloudshell-user/sgtc-evidence.tar.gz` | | 1 min | the file is on your computer |
+
+- **To stop at any point after step 10, run `scripts/real_aws.sh destroy`.** It
+  works after a failed step too. Do not leave it for another day before it has
+  said `Left behind (0)`.
+- **Stay at the keyboard** means: press Enter every few minutes. CloudShell ends
+  a session after 20 to 30 minutes without a key press, even while a command is
+  running.
+- **If CloudShell closes**, open it again in the same region, type
+  `cd sg-transit-cloud-api`, run `tools` again and then the step that was
+  interrupted. The home folder with the project, Terraform's state and the
+  results is still there; only the programs are gone. The first line of every
+  command says whether the stack is up, half deployed or half deleted.
+- **A single measurement can be repeated**, for example
+  `scripts/real_aws.sh measure alarms`. The names are `latency`, `cold`,
+  `traces`, `alarms`, `metrics` and `kms`.
 - Commands that cost money or delete something say what they will do and wait
   for the word `yes`. Anything else stops them.
-- The budget only warns. AWS promises new billing data at least once a day, so
-  its e-mails can come long after a run of 90 minutes. What ends the cost is
-  `destroy`.
-- CloudShell ends a session after 20 to 30 minutes without a key press, even
-  while a command is running. Press Enter now and then during `test` and
-  `measure`.
-- A new session keeps the home directory (1 GB: repository, Terraform state,
-  results) and wipes the rest, where the programs are. Run `tools` again and
-  carry on. Terraform and its AWS provider need 1.5 GB of that temporary space;
-  `check` looks whether it is there.
-- `deploy` prints a `bench_api.py` command for your own computer. It needs only
-  Python with `requests`, no credentials, and measures the API over a normal
-  connection in Singapore. CloudShell measures from inside the region.
+- Optional, between steps 12 and 13: `load` prints a `bench_api.py` command for
+  your own computer. Run it there in the folder of this repository. It takes
+  about 4 minutes, needs only Python with `requests`, no AWS sign-in, and
+  measures the API over a normal connection in Singapore. To include it, upload
+  `latency-laptop.json` before step 16 and type
+  `mv ~/latency-laptop.json reports/real/`.
+
+What the commands do in detail:
+
+- `tools` downloads Terraform 1.15.9 from HashiCorp's release server and checks
+  its SHA-256 against the value in the script and against HashiCorp's list. It
+  installs boto3, pytest and requests at the versions in `requirements.txt`, and
+  Python 3.12 from Amazon's repository if CloudShell has nothing newer than 3.9.
+  Terraform and its AWS provider need 1.5 GB of temporary space; `check` looks
+  whether it is there.
+- `guard` creates an AWS Budgets budget that e-mails you at 50 % and 100 % of the
+  limit. It asks for the address and stores it nowhere in CloudShell or in the
+  repository. The default limit is US$1 for the whole account, because a
+  forgotten stack costs about US$1.90 a month and would never reach a higher one.
+  Credits and refunds are left out of the count: an account that pays with
+  credits would otherwise show US$0. The budget also has a forecast warning, but
+  AWS makes no forecast before about 5 weeks of use. The budget only warns, and
+  AWS promises new billing data once a day, so its e-mails can come long after
+  the run. `deploy` refuses to start without it; `deploy without-budget` is there
+  for an account that may not use AWS Budgets, and asks twice.
+- `deploy` applies exactly the plan that `plan` showed.
+- `test` first clears what an interrupted test run left in the queues, then runs
+  the integration tests, the IAM check and the refusal checks.
+- `evidence` writes the masked results. It also works before `destroy`; run last,
+  it includes the clean-up.
 
 ## What a real account can show and LocalStack cannot
 
 | Question | How it is answered | Result |
 |---|---|---|
 | Are the narrow IAM policies sufficient? | The whole load and all integration tests run with them; LocalStack community lets every call through | missing |
-| Is a forbidden action really refused? | One probe function per role (`infra/probe/probe.py`) runs with the pipeline's own role and tries 19 things it must not do, such as the API role writing to a table. Each role also has a control that must succeed | missing |
-| Can the key be used only through the services? | The probe calls KMS directly with each role; the `kms:ViaService` condition must refuse it | missing |
+| Is a forbidden action really refused? | One probe function per role (`infra/probe/probe.py`) runs with the pipeline's own role and tries 19 things it must not do, such as the API role writing to a table. AWS has to name the action it refused, so a refusal for another reason does not count. Each role also has a control that must succeed | missing |
+| Can the key be used only through the services? | The probe calls KMS directly with each role, with an action the role has (`GenerateDataKey`, for the API role `Decrypt`); so only the `kms:ViaService` condition can refuse it | missing |
 | Is plain HTTP to the buckets refused? | The same signed request over HTTPS (must work) and over HTTP (must be refused), for each bucket. An unsigned request would be refused either way and prove nothing | missing |
 | Is the key really used? | Object and log group metadata, and CloudTrail events by role and service | missing |
 | Does the DLQ alarm change state? | A page that cannot be processed goes to the DLQ after three receives; the alarm must go to ALARM and notify SNS, and back to OK after the DLQ is emptied | missing |
@@ -72,6 +134,7 @@ three controls passed. That is the difference the real run has to show.
 |---|---|---|
 | `process_max_concurrency` | 5 | A new account may allow only 10 Lambda copies at once for everything. A throttled batch can count as a receive, and after three receives a good page goes to the DLQ |
 | `queue_visibility_timeout_s` | 90 | AWS recommends six times the function timeout (360 s). Three receives would then take 18 minutes in the DLQ test. For permanent use, keep the default 360 |
+| `throttle_rate`, `throttle_burst` | 10, 20 | The API is public and has no key. API Gateway applies the limit to each method, so the six methods together let through about 60 requests a second instead of 300. `bench_api.py` stays at 8 a second |
 | `gateway_csp` | `sandbox` | API Gateway puts single quotes around a static header value and does not document how to write `'none'` inside it. The Lambda responses keep the full policy |
 | `tag_alarms` | true | Off by default only because tagged alarms break LocalStack's `DescribeAlarms` |
 | `probe_enabled` | true | Creates the three probe functions. They add no permission and have no trigger |
@@ -114,6 +177,13 @@ estimates; the write units are counted from the fixtures.
 Left running and unused it costs about US$0.06 a day (KMS key 0.033, alarms
 0.020, queue polling 0.009). CloudShell and AWS Budgets notifications are free.
 
+**Worst case.** The address is hard to guess, but whoever has it can call it. Six
+methods at 10 requests a second are 216,000 requests an hour: US$0.92 for the
+requests and, estimated, US$0.50 for Lambda, reads, logs and traces, so about
+US$1.50 an hour or US$35 a day. The limit is a target that AWS does not
+guarantee, and AWS advises against relying on it to control cost. The budget
+e-mail can come a day later. What stops it is `destroy`.
+
 ## What stays after `destroy`
 
 - The KMS key, for its waiting period of 7 days. AWS does not bill a key that
@@ -124,23 +194,58 @@ Left running and unused it costs about US$0.06 a day (KMS key 0.033, alarms
 - X-Ray traces (30 days), metric history and CloudTrail events. Free, and they
   cannot be deleted.
 
-`destroy` takes care of three things Terraform does not: it turns off
+`destroy` takes care of four things Terraform does not: it turns off
 point-in-time recovery first (deleting a table with it on leaves a backup for
 35 days), it puts back the account's earlier API Gateway logging role if there
-was one, and it removes the `/aws/apigateway/welcome` log group that API
-Gateway creates.
+was one, it removes the `/aws/apigateway/welcome` log group that API Gateway
+creates, and it deletes the queue `itest-alarm-probe` if a test run was cut off
+before it could do that. If CloudShell closes before these steps, the next
+`destroy` finishes them.
 
 ## If something goes wrong
 
-- **`deploy` stops half way.** Read the error, then `plan` and `deploy` again,
-  or `destroy`. Terraform knows what it has created.
+- **Anything fails and you want to stop.** `scripts/real_aws.sh destroy`.
+- **`deploy` stops half way**, or CloudShell closes during it. Every command then
+  says `A deploy was interrupted`. Run `plan` and `deploy` again, or `destroy`.
+  Terraform's state file knows what exists. A resource that was being created in
+  the very moment of the interruption can be missing from it: then the next
+  `deploy` stops with "already exists". Run `destroy`, then `leftovers`, which
+  finds the rest by name.
 - **`load` does not finish.** It prints the last errors of the processing
   function. `AccessDenied` there means a policy is too narrow, which is one of
   the things the run is for: note the action named in the message.
+- **`test` or `measure` fails.** The stack is still up. Keep the text on the
+  screen, then go on with the next step, repeat this one, or run `destroy`. In
+  the permission checks, `refused for another reason` or `action not named` is a
+  finding to write down, not a broken stack.
 - **`destroy` fails.** Run it again. `leftovers` lists what is still there.
-- **The CloudShell home directory is lost.** The state is gone with it. Every
-  resource is named `sgtc-dev-*` and tagged `Project = sg-transit-cloud-api`;
-  `leftovers` lists them, and they can be deleted in the console.
+
+### If Terraform's state is lost
+
+Terraform can only delete what is in its state, `infra/terraform.tfstate` in
+CloudShell's home folder. AWS keeps that folder for 120 days after the last
+session. `deploy` packs the state into `sgtc-state.tar.gz`, which step 11 brings to
+your computer. It holds the account id, so it must not be committed (git ignores
+the name).
+
+With the copy: do steps 2 to 6 again, upload `sgtc-state.tar.gz` as well
+(**Actions > Upload file**), and in the folder `sg-transit-cloud-api` type
+
+```bash
+tar xzf ~/sgtc-state.tar.gz
+scripts/real_aws.sh destroy
+```
+
+Without it: `scripts/real_aws.sh leftovers` finds everything by its name
+(`sgtc-dev-*`) and its tag (`Project = sg-transit-cloud-api`) and prints numbered
+steps: where to click in the console and in which order. The API goes first,
+because that closes the public address; the KMS key goes last. Then run
+`leftovers` again until it says `Left behind (0)`.
+
+If only the state file is damaged, unpack the same copy. If there is none, look
+for `infra/terraform.tfstate.backup`, where Terraform keeps the version before the
+last change (there is none after a first deploy): copy it to
+`infra/terraform.tfstate`, then run `destroy` and `leftovers`.
 
 ## For permanent use
 

@@ -20,3 +20,4 @@ output "project" { value = var.project }
 output "probes" { value = { for k, f in aws_lambda_function.probe : k => f.function_name } }
 output "alarm_topic_arn" { value = aws_sns_topic.alarms.arn }
 output "roles" { value = { for k, r in aws_iam_role.fn : k => r.name } }
+output "latency_threshold_ms" { value = aws_cloudwatch_metric_alarm.api_latency.threshold }

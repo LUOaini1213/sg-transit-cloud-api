@@ -73,6 +73,18 @@ variable "gateway_csp" {
   default     = "default-src ''none''; frame-ancestors ''none''"
 }
 
+variable "throttle_rate" {
+  description = "Requests per second API Gateway lets through for each method (not for all of them together)."
+  type        = number
+  default     = 50
+}
+
+variable "throttle_burst" {
+  description = "Requests per method that may arrive at once on top of the rate."
+  type        = number
+  default     = 100
+}
+
 variable "probe_enabled" {
   description = "Create one probe function per Lambda role. It tries actions the role must not have; see infra/probe/probe.py."
   type        = bool

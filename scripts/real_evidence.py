@@ -30,6 +30,7 @@ ARN = ("arn", re.compile(r"arn:aws[a-z-]*:([a-z0-9-]+):[^\s\"'\\,)]*"), r"<arn \
 PATTERNS = [
     ARN,
     ("api address", re.compile(r"https?://[a-z0-9]+\.execute-api\.[a-z0-9-]+\.amazonaws\.com(/[a-z0-9-]+)?"), "<api>"),
+    ("api id", re.compile(r"/restapis/[a-z0-9]+"), "/restapis/<api id>"),
     ("queue address", re.compile(r"https?://sqs\.[a-z0-9-]+\.amazonaws\.com/\S*?/"), "<sqs>/"),
     ("e-mail", re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+"), "<email>"),
     ("uuid", re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I), "<id>"),
@@ -71,17 +72,17 @@ def mask(obj, known=()):
     return obj
 
 
-def known_values(out, identity):
-    """Values of this account that no pattern could know. Refuses to go on
-    without the account id: masking would then rest on patterns alone."""
+def known_values(outs, identity):
+    """Values of this account that no pattern could know, from every saved set
+    of Terraform outputs. Refuses to go on without the account id: masking would
+    then rest on patterns alone."""
     account = (identity or {}).get("account")
     if not account or not re.fullmatch(r"\d{12}", str(account)):
         raise SystemExit("reports/real/identity.json has no account id; run `scripts/real_aws.sh check` first")
     known = [(str(account), "<account>")]
     known += [(a, "<alias>") for a in identity.get("aliases", [])]
     for name, repl in (("invoke_url", "<api>"), ("api_id", "<api id>")):
-        if (out or {}).get(name):
-            known.append((out[name], repl))
+        known += [(out[name], repl) for out in outs if out.get(name)]
     return known
 
 
@@ -93,6 +94,17 @@ def leaks(text, known=()):
 
 def _ms(s):
     return f"p50 {s['p50_ms']} ms, p95 {s['p95_ms']} ms (n={s['n']})" if s and s.get("n") else "missing"
+
+
+def _work(total, attempts, before, after):
+    """"167 in 320 s" only if one attempt did all of it. After a retry the time
+    of the last attempt would be far too good."""
+    whole = [a for a in attempts if (a["resources_before"], a["resources_after"], a["exit_status"]) == (before, after, 0)]
+    if whole:
+        return f"{total} in {whole[0]['seconds']} s"
+    cut = sum(a["seconds"] is None for a in attempts)
+    text = f"{total} in {len(attempts)} attempts, {sum(a['seconds'] or 0 for a in attempts)} s in all"
+    return text + (f" without the {cut} that CloudShell cut off" if cut else "")
 
 
 def _alarm(a):
@@ -116,7 +128,7 @@ def render(date, data):
              "identifiers are masked. The stack was up only for the run. \"missing\" means not measured.", "",
              "| | |", "|---|---|"]
     d = get("deploy")
-    lines.append(row("Resources created", f"{d['resources_added']} in {d['seconds']} s" if d else "missing"))
+    lines.append(row("Resources created", _work(d["resources_added"], d["attempts"], 0, d["resources_added"]) if d else "missing"))
     if load:
         rate = f", {load['seconds']} s, {load['records_per_second']} records/s" if load["first_load"] else ", not timed (data was already there)"
         lines.append(row("Records loaded", f"{load['records']:,} in {load['pages']} pages{rate}, {load['dlq_messages']} pages in the DLQ"))
@@ -140,7 +152,7 @@ def render(date, data):
     k = get("kms")
     lines.append(row("KMS events read from CloudTrail", k["events_read"] if k else "missing"))
     x, left = get("destroy"), get("leftovers")
-    lines.append(row("Resources destroyed", f"{x['resources_destroyed']} in {x['seconds']} s" if x else "missing"))
+    lines.append(row("Resources destroyed", _work(x["resources_destroyed"], x["attempts"], x["resources_destroyed"], 0) if x else "missing"))
     lines.append(row("Left behind after destroy", f"{len(left['left_behind'])}; known to stay: {len(left['known_to_stay'])}" if x and left else "missing"))
     for name, where in (("latency-in-region", "from CloudShell in the same region"),
                         ("latency-laptop", "from a computer in Singapore")):
@@ -162,8 +174,9 @@ def write(reports, dest, date):
     def read(name):
         p = reports / f"{name}.json"
         return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
-    raw_out = read("outputs") or read("outputs-destroyed")
-    known = known_values({k: v["value"] for k, v in raw_out.items()} if raw_out else None, read("identity"))
+    # outputs.json, -earlier (before a second deploy) and -destroyed: each may name another API.
+    known = known_values([{k: v["value"] for k, v in json.loads(p.read_text(encoding="utf-8")).items()}
+                          for p in sorted(reports.glob("outputs*.json"))], read("identity"))
     data = {name: read(name) for name in STEPS}
     data = {k: mask(v, known) for k, v in data.items() if v is not None}
     if not data:

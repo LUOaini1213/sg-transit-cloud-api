@@ -84,8 +84,8 @@ resource "aws_api_gateway_method_settings" "all" {
   method_path = "*/*"
   settings {
     metrics_enabled        = true
-    throttling_rate_limit  = 50
-    throttling_burst_limit = 100
+    throttling_rate_limit  = var.throttle_rate
+    throttling_burst_limit = var.throttle_burst
   }
 }
 

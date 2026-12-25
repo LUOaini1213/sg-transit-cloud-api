@@ -13,6 +13,7 @@ for "everything is refused".
 
 Usage: python scripts/real_checks.py     (after deploy and load; exit 1 on any failure)
 """
+import base64
 import json
 import pathlib
 import sys
@@ -29,10 +30,19 @@ GATEWAY_HEADERS = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-sto
                    "Cross-Origin-Resource-Policy": "same-origin"}
 
 
-def permissions(out, lam, raw_key):
+def ciphertext(key, kms):
+    """A few bytes encrypted with the stack's key, for the probe to try to
+    decrypt. Decrypting them here is the control: the bytes and the key are good."""
+    blob = kms.encrypt(KeyId=key, Plaintext=b"permission-probe")["CiphertextBlob"]
+    if kms.decrypt(KeyId=key, CiphertextBlob=blob)["Plaintext"] != b"permission-probe":
+        raise RuntimeError("the stack's key does not decrypt what it encrypted")
+    return base64.b64encode(blob).decode()
+
+
+def permissions(out, lam, event):
     results = []
     for role, name in sorted(out["probes"].items()):
-        r = lam.invoke(FunctionName=name, Payload=json.dumps({"raw_key": raw_key}).encode())
+        r = lam.invoke(FunctionName=name, Payload=json.dumps(event).encode())
         body = json.loads(r["Payload"].read())
         if "FunctionError" in r:
             results.append({"role": role, "what": "probe did not run", "ok": False,
@@ -99,7 +109,7 @@ def report(sections):
         print(f"\n{name}")
         for r in rows:
             bad += not r["ok"]
-            extra = " ".join(f"{k}={r[k]}" for k in ("role", "action", "outcome", "code", "reason", "https", "http", "status")
+            extra = " ".join(f"{k}={r[k]}" for k in ("role", "action", "outcome", "refused_action", "code", "reason", "https", "http", "status")
                              if r.get(k) is not None)
             print(f"  {'ok ' if r['ok'] else 'BAD'} {r['what']}  {extra}")
     print(f"\n{sum(map(len, sections.values()))} checks, {bad} failed")
@@ -113,7 +123,8 @@ def main():
     items = boto3.client("apigateway").get_gateway_response(restApiId=out["api_id"], responseType="DEFAULT_4XX")
     csp = items["responseParameters"]["gatewayresponse.header.Content-Security-Policy"].strip("'")
     sections = {
-        "permissions": permissions(out, boto3.client("lambda"), raw_key),
+        "permissions": permissions(out, boto3.client("lambda"), {
+            "raw_key": raw_key, "ciphertext": ciphertext(out["kms_key_arn"], boto3.client("kms"))}),
         "tls": tls(out, boto3.client("s3"),
                    boto3.client("s3", endpoint_url=f"http://s3.{region}.amazonaws.com")),
         "gateway": gateway(out["invoke_url"], csp),

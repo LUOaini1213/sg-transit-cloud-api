@@ -13,6 +13,12 @@ process_timeout_s          = 60
 queue_visibility_timeout_s = 90
 process_max_concurrency    = 5
 
+# The API is public and has no key, so this is what limits the bill if someone
+# floods it. API Gateway counts per method: six methods, 60 requests/s in all.
+# scripts/bench_api.py runs against it at 8 requests/s.
+throttle_rate  = 10
+throttle_burst = 20
+
 tag_alarms    = true
 probe_enabled = true
 

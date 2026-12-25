@@ -3,7 +3,9 @@ import base64
 import datetime as dt
 import io
 import json
+import re
 import sys
+import types
 
 import boto3
 import pytest
@@ -13,6 +15,7 @@ from moto import mock_aws
 from conftest import ROOT
 
 sys.path.insert(0, str(ROOT / "scripts"))
+import bench_api  # noqa: E402
 import real_checks  # noqa: E402
 import real_common  # noqa: E402
 import real_leftovers  # noqa: E402
@@ -51,11 +54,11 @@ def test_a_warm_call_is_never_counted_as_cold():
 class FakeLambda:
     """Cold after every configuration change, as Lambda is."""
 
-    def __init__(self, broken=False):
-        self.descriptions, self.cold, self.broken = [], False, broken
+    def __init__(self, broken=False, description="as deployed"):
+        self.descriptions, self.cold, self.broken, self.description = [], False, broken, description
 
     def get_function_configuration(self, FunctionName):
-        return {"Description": "as deployed"}
+        return {"Description": self.description}
 
     def update_function_configuration(self, FunctionName, Description):
         self.descriptions.append(Description)
@@ -83,6 +86,9 @@ def test_cold_starts_are_forced_and_the_function_is_put_back():
     with pytest.raises(RuntimeError):
         rm.cold({"functions": {"api": "f"}}, lam, runs=1)
     assert lam.descriptions[-1] == "as deployed"
+    lam = FakeLambda(description="cold start measurement 4")  # a run was cut off here
+    rm.cold({"functions": {"api": "f"}}, lam, runs=1)
+    assert lam.descriptions[-1] == ""
 
 
 def test_transitions_read_from_alarm_history():
@@ -127,9 +133,12 @@ class FakeAlarm:
         return P()
 
 
+P95 = {"name_prefix": "s", "latency_threshold_ms": 1000}
+
+
 def test_p95_alarm_goes_up_and_comes_back_with_its_own_threshold():
     cw, hits = FakeAlarm(), []
-    r = rm.p95_alarm({"name_prefix": "s"}, cw, lambda: hits.append(1), timeout=2, step=0)
+    r = rm.p95_alarm(P95, cw, lambda: hits.append(1), timeout=2, step=0)
     assert [(t["from"], t["to"]) for t in r["transitions"]] == [("OK", "ALARM"), ("ALARM", "OK")]
     assert (r["threshold_ms"], r["threshold_during_test_ms"], cw.alarm["Threshold"]) == (1000.0, 1.0, 1000.0)
     assert hits and cw.alarm["AlarmActions"] == ["topic"]
@@ -138,13 +147,116 @@ def test_p95_alarm_goes_up_and_comes_back_with_its_own_threshold():
 def test_p95_alarm_restores_the_threshold_when_it_never_fires():
     cw = FakeAlarm(stuck=True)
     with pytest.raises(TimeoutError, match="no ALARM"):
-        rm.p95_alarm({"name_prefix": "s"}, cw, lambda: None, timeout=0, step=0)
+        rm.p95_alarm(P95, cw, lambda: None, timeout=0, step=0)
     assert cw.puts == [1.0, 1000.0]
+
+
+@pytest.mark.parametrize("left", [{"Threshold": 1.0, "StateValue": "ALARM"}, {"Threshold": 1.0}, {"StateValue": "ALARM"}])
+def test_p95_alarm_after_a_run_that_was_cut_off(left):
+    """The low threshold found in the alarm must not be taken for the real one."""
+    cw = FakeAlarm()
+    cw.alarm.update(left)
+    r = rm.p95_alarm(P95, cw, lambda: None, timeout=2, step=0)
+    assert cw.puts == [1000.0, 1.0, 1000.0]
+    assert (cw.alarm["Threshold"], r["threshold_ms"], cw.alarm["StateValue"]) == (1000.0, 1000.0, "OK")
+    assert [(t["from"], t["to"]) for t in r["transitions"]][-2:] == [("OK", "ALARM"), ("ALARM", "OK")]
+
+
+def test_the_threshold_to_put_back_is_a_terraform_output():
+    assert "latency_threshold_ms" in (ROOT / "infra" / "outputs.tf").read_text(encoding="utf-8")
 
 
 def test_dlq_alarm_must_have_fired_before():
     with pytest.raises(RuntimeError, match="never fired"):
         rm.dlq_alarm({"name_prefix": "s", "dlq_url": "q"}, FakeAlarm(), None)
+
+
+TEST_PAGE = json.dumps({"raw_key": rm.TEST_PAGE, "page": 0})
+DATA_PAGE = json.dumps({"raw_key": "raw/TrafficSpeedBands/snapshot=1/page-000.json", "page": 0})
+
+
+class Alarm:
+    def __init__(self, *states):
+        self.states = list(states)
+
+    def describe_alarms(self, AlarmNames):
+        return {"MetricAlarms": [{"StateValue": self.states.pop(0) if len(self.states) > 1 else self.states[0]}]}
+
+
+def _queues(*dlq):
+    sqs = boto3.client("sqs")
+    out = {k: sqs.create_queue(QueueName=f"t-{k[:3]}")["QueueUrl"] for k in ("queue_url", "dlq_url")}
+    for body in dlq:
+        sqs.send_message(QueueUrl=out["dlq_url"], MessageBody=body)
+    return sqs, {**out, "name_prefix": "s"}
+
+
+def test_reset_clears_what_an_interrupted_test_left(account):
+    sqs, out = _queues(TEST_PAGE, "permission-probe", TEST_PAGE)
+    old = sqs.create_queue(QueueName=rm.TEST_QUEUE)["QueueUrl"]
+    sqs.send_message(QueueUrl=old, MessageBody="the alarm message of the last run")
+    cw = Alarm("ALARM", "ALARM", "OK")
+    assert rm.reset(out, cw, sqs, timeout=5, step=0, wait=0) is None
+    assert rm.depth(sqs, out["dlq_url"]) == 0 and rm.depth(sqs, old) == 0 and cw.states == ["OK"]
+
+
+def test_reset_keeps_pages_that_really_failed(account):
+    sqs, out = _queues(DATA_PAGE, TEST_PAGE, "not json")
+    with pytest.raises(RuntimeError, match="2 page"):
+        rm.reset(out, Alarm("OK"), sqs, timeout=0, step=0, wait=0)
+    left = sqs.receive_message(QueueUrl=out["dlq_url"], MaxNumberOfMessages=10)["Messages"]
+    assert sorted(m["Body"] for m in left) == ["not json", DATA_PAGE]
+
+
+def test_reset_waits_for_a_page_that_is_still_on_its_way(account):
+    sqs, out = _queues()
+    sqs.send_message(QueueUrl=out["queue_url"], MessageBody=TEST_PAGE)
+    with pytest.raises(TimeoutError, match="empty page queue"):
+        rm.reset(out, Alarm("OK"), sqs, timeout=0, step=0, wait=0)
+    with pytest.raises(TimeoutError, match="end of ALARM"):
+        rm.reset(_queues()[1] | {"queue_url": out["dlq_url"]}, Alarm("ALARM"), sqs, timeout=0, step=0, wait=0)
+
+
+def test_the_messages_to_clear_are_the_ones_the_tests_send():
+    sent = (ROOT / "tests" / "integration" / "test_deployed.py").read_text(encoding="utf-8")
+    probe = (ROOT / "infra" / "probe" / "probe.py").read_text(encoding="utf-8")
+    script = (ROOT / "scripts" / "real_aws.sh").read_text(encoding="utf-8")
+    assert f'"raw_key": "{rm.TEST_PAGE}"' in sent and f'QueueName="{rm.TEST_QUEUE}"' in sent
+    assert f'KEY = "{rm.PROBE_MESSAGE}"' in probe and f"TEST_QUEUE={rm.TEST_QUEUE} " in script
+
+
+def test_a_dlq_alarm_that_is_off_already_gives_no_time(account):
+    class Off(FakeAlarm):
+        def get_paginator(self, op):
+            self.log = [{"Timestamp": dt.datetime(2026, 1, 2), "HistorySummary": "Alarm updated from OK to ALARM"}]
+            return super().get_paginator(op)
+    sqs, out = _queues()
+    assert rm.dlq_alarm(out, Off(), sqs, timeout=0, step=0)["seconds_to_ok"] is None
+
+
+# ---------- the public API's limit ----------
+def test_the_latency_run_stays_below_the_projects_own_limit(monkeypatch, tmp_path):
+    """The stage lets throttle_rate requests a second through per method; one
+    more and the run would measure 429s."""
+    rate = int(re.search(r"^throttle_rate\s*=\s*(\d+)", (ROOT / "infra" / "real.tfvars").read_text(encoding="utf-8"), re.M).group(1))
+    clock, sent = [0.0], []
+
+    def passes(seconds):
+        clock[0] += seconds
+
+    class Session:
+        def get(self, url, timeout):
+            sent.append(clock[0])
+            passes(0.005)  # faster than any real answer
+            return Resp(200)
+    monkeypatch.setattr(bench_api, "requests", types.SimpleNamespace(Session=Session))
+    monkeypatch.setattr(bench_api, "time", types.SimpleNamespace(perf_counter=lambda: clock[0], sleep=passes))
+    monkeypatch.setattr(rm.rc, "REPORTS", tmp_path)
+    assert rm.latency({"invoke_url": "http://x"}, n=50) is None
+    assert len(sent) == 5 * 70 and (len(sent) - 1) / (sent[-1] - sent[0]) < 0.9 * rate
+    p50 = json.loads((tmp_path / "latency-in-region.json").read_text())["health"]["p50_ms"]
+    assert p50 == 5.0, "the pause is not part of the latency"
+    assert f"latency-laptop.json {rm.rc.API_PAUSE_S}" in (ROOT / "scripts" / "real_aws.sh").read_text(encoding="utf-8")
 
 
 def _event(name, role=None, via=None, error=None):
@@ -244,8 +356,24 @@ def test_a_probe_that_crashes_is_a_failure():
     class Lam:
         def invoke(self, **kw):
             return {"FunctionError": "Unhandled", "Payload": io.BytesIO(b'{"errorType": "ImportError"}')}
-    rows = real_checks.permissions({"probes": {"api": "p"}}, Lam(), "raw/x")
+    rows = real_checks.permissions({"probes": {"api": "p"}}, Lam(), {"raw_key": "raw/x"})
     assert [(r["ok"], r["code"]) for r in rows] == [(False, "ImportError")]
+
+
+def test_the_bytes_for_the_probe_are_known_to_decrypt():
+    class Kms:
+        plain = b"permission-probe"
+
+        def encrypt(self, KeyId, Plaintext):
+            return {"CiphertextBlob": b"locked"}
+
+        def decrypt(self, KeyId, CiphertextBlob):
+            assert (KeyId, CiphertextBlob) == ("key", b"locked")
+            return {"Plaintext": self.plain}
+    assert base64.b64decode(real_checks.ciphertext("key", Kms())) == b"locked"
+    Kms.plain = b"other"
+    with pytest.raises(RuntimeError):
+        real_checks.ciphertext("key", Kms())
 
 
 # ---------- real_leftovers ----------
@@ -308,6 +436,36 @@ def test_leftovers_a_lookup_that_fails_is_not_an_empty_answer(account):
 def test_leftovers_a_live_key_and_a_renamed_resource_count(account):
     left, staying = real_leftovers.scan("sgtc-dev", "p", Aws([KEY, "arn:aws:sns:ap-southeast-1:123456789012:odd"], key="Enabled"))
     assert left == [("KMS key", "state Enabled, US$1 a month"), ("tagged", "odd")] and staying == []
+
+
+def test_by_hand_says_where_and_in_which_order():
+    left = [("KMS alias", "alias/sgtc-dev-data"), ("S3 bucket", "sgtc-dev-lake"), ("IAM role", "sgtc-dev-api"),
+            ("Lambda function", "sgtc-dev-api"), ("test queue", "itest-alarm-probe"), ("SQS queue", "sgtc-dev-pages"),
+            ("REST API", "sgtc-dev-api"), ("tagged", "odd"), ("KMS key", "state Enabled")]
+    lines = real_leftovers.by_hand(left)
+    steps = [ln.split(". ")[1].split(" >")[0] for ln in lines if ln[0].isdigit()]
+    assert steps == ["API Gateway", "Lambda", "SQS", "S3", "IAM", "KMS"]
+    assert all(any(name in ln for ln in lines) for _, name in left)
+    assert "Empty" in next(ln for ln in lines if "S3 >" in ln) and lines[-1].strip() == "tagged: odd"
+
+
+def test_by_hand_covers_every_kind_the_search_reports(account):
+    class Any:
+        """Finds one of everything."""
+        def __call__(self, service):
+            return self
+
+        def __getattr__(self, op):
+            row = {k: "sgtc-dev-x" for k in ("Name", "TopicArn", "FunctionName", "name", "logGroupName", "AlarmName", "RoleName")}
+            row = {**row, "TopicArn": "a:sgtc-dev-x", "AliasName": "alias/sgtc-dev-x"}
+            return lambda **kw: {"QueueUrls": ["q/sgtc-dev-x"], "Buckets": [row], "Rules": [row]}
+
+        def get_paginator(self, op):
+            row = self.__getattr__("x")()["Buckets"][0]
+            keys = ("Topics", "Functions", "items", "logGroups", "MetricAlarms", "Roles", "Aliases")
+            return types.SimpleNamespace(paginate=lambda **kw: [{**{k: [row] for k in keys}, "TableNames": ["sgtc-dev-x"]}])
+    kinds = {k for k, _ in real_leftovers.by_name("sgtc-dev", Any())}
+    assert len(kinds) == 12 and kinds <= {k for ks, _ in real_leftovers.BY_HAND for k in ks}
 
 
 def test_wait_until_gives_up():

@@ -8,7 +8,10 @@ Prints two lists. "Left behind" should be empty (exit 1 if it is not). "Known
 to stay" is what AWS keeps on its own: the KMS key in its waiting period and a
 few things that cost nothing.
 
-Usage: python scripts/real_leftovers.py [--prefix sgtc-dev] [--project sg-transit-cloud-api]
+--by-hand is for the case that Terraform cannot delete the rest because its
+state is gone: it adds where to click and in which order.
+
+Usage: python scripts/real_leftovers.py [--prefix sgtc-dev] [--project sg-transit-cloud-api] [--by-hand]
 """
 import argparse
 import pathlib
@@ -21,6 +24,22 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import real_common as rc  # noqa: E402
 
 WELCOME = "/aws/apigateway/welcome"  # API Gateway creates it when the logging role is set
+
+# The public address goes first, then what calls or writes to the rest, so that
+# nothing comes back. The key goes last, because the data is encrypted with it.
+BY_HAND = [
+    (("REST API",), "API Gateway > APIs: select it, Delete. This closes the public address"),
+    (("schedule rule",), "EventBridge > Rules: select, Delete"),
+    (("Lambda function",), "Lambda > Functions: select, Actions > Delete"),
+    (("SQS queue", "test queue"), "SQS > Queues: select, Delete"),
+    (("DynamoDB table",), "DynamoDB > Tables: select, Delete, without a backup"),
+    (("S3 bucket",), "S3 > Buckets: select, Empty, and when it is empty, Delete"),
+    (("log group",), "CloudWatch > Log groups: select, Actions > Delete"),
+    (("alarm",), "CloudWatch > Alarms > All alarms: select, Actions > Delete"),
+    (("SNS topic",), "SNS > Topics: select, Delete"),
+    (("IAM role",), "IAM > Roles: select, Delete"),
+    (("KMS alias", "KMS key"), "KMS > Customer managed keys: select, Key actions > Schedule key deletion, 7 days"),
+]
 
 
 def _pages(client, op, key, **kw):
@@ -119,10 +138,26 @@ def scan(prefix, project, client=boto3.client):
     return named + extra, staying + known_to_stay(prefix, client)
 
 
+def by_hand(left):
+    """The left-behind list as numbered steps for the console."""
+    lines, step = [], 0
+    for kinds, where in BY_HAND:
+        names = [name for kind, name in left if kind in kinds]
+        if names:
+            step += 1
+            lines += [f"{step}. {where}", *(f"     {n}" for n in names)]
+    known = {kind for kinds, _ in BY_HAND for kind in kinds}
+    rest = [f"     {kind}: {name}" for kind, name in left if kind not in known]
+    if rest:
+        lines += ["Listed by tag only, or not checked. The tag list can be some minutes behind, so look at these last:", *rest]
+    return lines
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--prefix", default="sgtc-dev")
     ap.add_argument("--project", default="sg-transit-cloud-api")
+    ap.add_argument("--by-hand", action="store_true")
     a = ap.parse_args(argv)
     left, staying = scan(a.prefix, a.project)
     print(f"Left behind ({len(left)}):")
@@ -132,6 +167,9 @@ def main(argv=None):
     for kind, name in staying:
         print(f"  {kind}: {name}")
     print("Also staying, free and not deletable: X-Ray traces (30 days), CloudWatch metric history, CloudTrail events.")
+    if left and a.by_hand:
+        print("\nTo delete them in the AWS console, region Singapore, in this order:")
+        print("\n".join(by_hand(left)))
     rc.save("leftovers", {"left_behind": left, "known_to_stay": staying})
     return 1 if left else 0
 

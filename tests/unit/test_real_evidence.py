@@ -21,6 +21,7 @@ SECRETS = {
     "api id alone": f"rest api {API_ID} not found",
     "queue address": f"https://sqs.ap-southeast-1.amazonaws.com/{ACCOUNT}/sgtc-dev-pages",
     "bucket": f"sgtc-dev-lake-{ACCOUNT}",
+    "api in a tag list": f"/restapis/{API_ID}/stages/dev",
     "request id": "RequestId: 7d1f0a52-8c3e-4b7a-9f10-2b6c5d4e3f21",
     "key id": KEY_ID,
     "trace id": "1-67f1a2b3-0123456789abcdef01234567",
@@ -95,6 +96,32 @@ def test_written_folder_holds_numbers_and_no_identifier(tmp_path):
     # what was not measured is called missing, not left out and not zero
     for label in ("Resources created", "Cold start, initialisation", "p95 latency alarm", "Left behind after destroy"):
         assert f"| {label} | missing |" in readme
+
+
+def _tries(*rows):
+    return [dict(zip(("resources_before", "resources_after", "seconds", "exit_status"), r)) for r in rows]
+
+
+@pytest.mark.parametrize("tries, says", [
+    (_tries((0, 167, 320, 0)), "167 in 320 s"),
+    (_tries((0, 0, 5, 1), (0, 167, 320, 0)), "167 in 320 s"),  # the first one made nothing
+    (_tries((0, 167, 320, 0), (167, 167, 30, 0)), "167 in 320 s"),
+    (_tries((0, 150, 390, 1), (150, 167, 40, 0)), "167 in 2 attempts, 430 s in all"),
+    (_tries((0, 150, None, None), (150, 167, 40, 0)), "167 in 2 attempts, 40 s in all without the 1 that CloudShell cut off")])
+def test_a_time_is_given_only_for_all_of_the_work(tries, says):
+    """After a retry, 167 resources in the 40 s of the last attempt would be wrong."""
+    readme = ev.render("d", {"deploy": {"resources_added": 167, "attempts": tries}})
+    assert f"| Resources created | {says} |" in readme
+    down = [{**t, "resources_before": 167 - t["resources_before"], "resources_after": 167 - t["resources_after"]} for t in tries]
+    readme = ev.render("d", {"destroy": {"resources_destroyed": 167, "attempts": down}})
+    assert f"| Resources destroyed | {says} |" in readme
+
+
+def test_values_of_every_deploy_are_masked(tmp_path):
+    r = _reports(tmp_path, cold={"failed": "rest api zz98yy76xx not found"})
+    (r / "outputs-earlier.json").write_text(json.dumps({"api_id": {"value": "zz98yy76xx"}}), encoding="utf-8")
+    dest = ev.write(r, tmp_path / "aws-2026-01-02", "2026-01-02")
+    assert "zz98yy76xx" not in (dest / "cold.json").read_text(encoding="utf-8")
 
 
 def test_a_leak_removes_the_folder(tmp_path, monkeypatch):
