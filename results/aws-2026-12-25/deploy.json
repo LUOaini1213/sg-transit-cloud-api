@@ -1,0 +1,27 @@
+{
+  "resources_added": 174,
+  "started_at": "2026-12-25T14:39:46+00:00",
+  "attempts": [
+    {
+      "started_at": "2026-12-25T14:39:46+00:00",
+      "resources_before": 0,
+      "resources_after": 167,
+      "seconds": 147,
+      "exit_status": 0
+    },
+    {
+      "started_at": "2026-12-25T15:15:15+00:00",
+      "resources_before": 167,
+      "resources_after": 174,
+      "seconds": 27,
+      "exit_status": 0
+    },
+    {
+      "started_at": "2026-12-25T15:20:34+00:00",
+      "resources_before": 174,
+      "resources_after": 174,
+      "seconds": 9,
+      "exit_status": 0
+    }
+  ]
+}

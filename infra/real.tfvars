@@ -22,6 +22,8 @@ throttle_burst = 20
 tag_alarms    = true
 probe_enabled = true
 
+analytics_enabled = true
+
 # A static header value is delimited by single quotes, and AWS does not document
 # how to put quotes inside it, so the 'none' keywords of the default may be
 # refused. "sandbox" needs no quotes.

@@ -116,7 +116,9 @@ is not listed in `zap/rules.tsv` fails the job.
 ## Limits
 
 LocalStack community does not enforce IAM, KMS or bucket policies, so these
-checks show what is declared, not that AWS would enforce it. The checks that
-would show it (`infra/probe/probe.py`, `scripts/real_checks.py`) are written and
-unit-tested but have not run in a real account yet. See
+checks show what is declared, not that AWS would enforce it. That was checked
+once in a real account, on 25 December 2026 (`infra/probe/probe.py`,
+`scripts/real_checks.py`): AWS refused all 19 actions the roles must not have
+and plain HTTP to all three buckets. The role of the publishing workflow
+(`infra/analytics.tf`) was used there but not probed. See
 [REAL_AWS.md](REAL_AWS.md).

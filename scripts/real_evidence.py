@@ -22,7 +22,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import real_common as rc  # noqa: E402
 
-STEPS = ["deploy", "load", "integration", "checks", "latency-in-region", "latency-laptop", "cold", "alarms", "traces", "kms", "metrics",
+STEPS = ["deploy", "load", "integration", "checks", "latency-in-region", "latency-laptop", "cold", "alarms", "traces", "kms", "metrics", "analytics",
          "destroy", "leftovers"]
 
 # ARNs go first, whole: they contain account ids, names and UUIDs.
@@ -102,6 +102,9 @@ def _work(total, attempts, before, after):
     whole = [a for a in attempts if (a["resources_before"], a["resources_after"], a["exit_status"]) == (before, after, 0)]
     if whole:
         return f"{total} in {whole[0]['seconds']} s"
+    if before < after and attempts and all(a["exit_status"] == 0 for a in attempts):  # resources added step by step
+        steps = [(a["resources_after"] - a["resources_before"], a["seconds"]) for a in attempts]
+        return ", then ".join(f"{n}{' more' if i else ''} in {s} s" for i, (n, s) in enumerate(x for x in steps if x[0]))
     cut = sum(a["seconds"] is None for a in attempts)
     text = f"{total} in {len(attempts)} attempts, {sum(a['seconds'] or 0 for a in attempts)} s in all"
     return text + (f" without the {cut} that CloudShell cut off" if cut else "")
@@ -111,6 +114,23 @@ def _alarm(a):
     if not a:
         return "missing"
     return ", ".join(f"{t['from']} to {t['to']} {t['at'][11:19]}" for t in a["transitions"]) + " (UTC)"
+
+
+def _workflow_rows(a, row):
+    """What scripts/real_analytics.py found out about the publishing workflow."""
+    if not a or "checks" not in a:
+        return [row("Publishing workflow", "missing")]
+    first, counts, ok = a["first"], a["counts"], sum(c["ok"] for c in a["checks"])
+    rows = [row("Publishing workflow (Step Functions, Athena)",
+                f"{a['snapshots']} snapshots in {first['seconds']} s, {first['queries']} queries, "
+                f"{first['scanned_bytes'] / 1e6:.1f} MB scanned"),
+            row("Raw records counted with SQL", f"{counts['total']:,}: {counts['accepted']:,} valid, {counts['rejected']} not; "
+                                                f"{counts['stored']:,} published"),
+            row("SQL summary against the API", f"{a['api']['compared'] - len(a['api']['differ'])} of {a['api']['compared']} groups equal")]
+    if a.get("planted"):
+        rows.append(row("Planted records", f"stopped with {a['planted']['error']} after {a['planted']['seconds']} s, alarm "
+                                           + (f"{a['alarm_wait_s']} s later" if "alarm_wait_s" in a else "missing")))
+    return rows + [row("Workflow checks", f"{ok} of {len(a['checks'])} passed")]
 
 
 def render(date, data):
@@ -151,6 +171,7 @@ def render(date, data):
     lines.append(row("X-Ray traces of the API", traces["traces"] if traces else "missing"))
     k = get("kms")
     lines.append(row("KMS events read from CloudTrail", k["events_read"] if k else "missing"))
+    lines += _workflow_rows(get("analytics"), row)
     x, left = get("destroy"), get("leftovers")
     lines.append(row("Resources destroyed", _work(x["resources_destroyed"], x["attempts"], x["resources_destroyed"], 0) if x else "missing"))
     lines.append(row("Left behind after destroy", f"{len(left['left_behind'])}; known to stay: {len(left['known_to_stay'])}" if x and left else "missing"))

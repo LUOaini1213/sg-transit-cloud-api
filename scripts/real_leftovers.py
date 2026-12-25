@@ -31,6 +31,9 @@ BY_HAND = [
     (("REST API",), "API Gateway > APIs: select it, Delete. This closes the public address"),
     (("schedule rule",), "EventBridge > Rules: select, Delete"),
     (("Lambda function",), "Lambda > Functions: select, Actions > Delete"),
+    (("workflow",), "Step Functions > State machines: select, Delete"),
+    (("Athena workgroup",), "Athena > Workgroups: select, Actions > Delete, with its saved queries"),
+    (("Glue database",), "AWS Glue > Databases: select, Delete. This deletes its tables too"),
     (("SQS queue", "test queue"), "SQS > Queues: select, Delete"),
     (("DynamoDB table",), "DynamoDB > Tables: select, Delete, without a backup"),
     (("S3 bucket",), "S3 > Buckets: select, Empty, and when it is empty, Delete"),
@@ -71,6 +74,10 @@ def by_name(prefix, client):
         ("log group", lambda: log_groups(f"/aws/lambda/{prefix}") + log_groups(f"/aws/apigateway/{prefix}")),
         ("alarm", lambda: [a["AlarmName"] for a in _pages(c("cloudwatch"), "describe_alarms", "MetricAlarms", AlarmNamePrefix=prefix)]),
         ("schedule rule", lambda: [r["Name"] for r in c("events").list_rules(NamePrefix=prefix)["Rules"]]),
+        ("workflow", lambda: starts(m["name"] for m in _pages(c("stepfunctions"), "list_state_machines", "stateMachines"))),
+        ("Athena workgroup", lambda: starts(w["Name"] for w in c("athena").list_work_groups()["WorkGroups"])),
+        ("Glue database", lambda: [d["Name"] for d in _pages(c("glue"), "get_databases", "DatabaseList")
+                                   if d["Name"].startswith(prefix.replace("-", "_"))]),
         ("IAM role", lambda: starts(r["RoleName"] for r in _pages(c("iam"), "list_roles", "Roles"))),
         ("KMS alias", lambda: [a["AliasName"] for a in _pages(c("kms"), "list_aliases", "Aliases")
                                if a["AliasName"].startswith(f"alias/{prefix}")]),

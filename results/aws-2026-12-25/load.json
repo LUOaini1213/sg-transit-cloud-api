@@ -1,0 +1,60 @@
+{
+  "finished_at": "2026-12-25T14:43:52.912378+00:00",
+  "runs": [
+    {
+      "dataset": "BusStops",
+      "snapshot": "20260926",
+      "pages": 9,
+      "records": 4126
+    },
+    {
+      "dataset": "TrafficSpeedBands",
+      "snapshot": "20260929_1641",
+      "pages": 13,
+      "records": 6267
+    },
+    {
+      "dataset": "TrafficSpeedBands",
+      "snapshot": "20260929_1659",
+      "pages": 13,
+      "records": 6267
+    },
+    {
+      "dataset": "TrafficSpeedBands",
+      "snapshot": "20260929_1717",
+      "pages": 13,
+      "records": 6267
+    },
+    {
+      "dataset": "TrafficSpeedBands",
+      "snapshot": "20260929_1735",
+      "pages": 13,
+      "records": 6267
+    },
+    {
+      "dataset": "TrafficSpeedBands",
+      "snapshot": "20260929_1753",
+      "pages": 13,
+      "records": 6267
+    },
+    {
+      "dataset": "TrafficSpeedBands",
+      "snapshot": "20260929_1810",
+      "pages": 13,
+      "records": 6267
+    },
+    {
+      "dataset": "TrafficSpeedBands",
+      "snapshot": "20260929_1828",
+      "pages": 13,
+      "records": 6267
+    }
+  ],
+  "pages": 100,
+  "records": 47995,
+  "first_load": true,
+  "seconds": 40.9,
+  "ingest_seconds": 11.3,
+  "records_per_second": 1173.3,
+  "dlq_messages": 0
+}

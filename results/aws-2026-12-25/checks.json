@@ -1,0 +1,306 @@
+{
+  "permissions": [
+    {
+      "role": "api",
+      "expect": "allow",
+      "action": "dynamodb:GetItem",
+      "what": "read one bus stop (control)",
+      "outcome": "allowed",
+      "code": null,
+      "reason": null,
+      "refused_action": null,
+      "ok": true
+    },
+    {
+      "role": "api",
+      "expect": "deny",
+      "action": "dynamodb:PutItem",
+      "what": "write a bus stop",
+      "outcome": "refused",
+      "code": "AccessDeniedException",
+      "reason": "no identity-based policy allows",
+      "refused_action": "dynamodb:PutItem",
+      "ok": true
+    },
+    {
+      "role": "api",
+      "expect": "deny",
+      "action": "dynamodb:DeleteItem",
+      "what": "delete a bus stop",
+      "outcome": "refused",
+      "code": "AccessDeniedException",
+      "reason": "no identity-based policy allows",
+      "refused_action": "dynamodb:DeleteItem",
+      "ok": true
+    },
+    {
+      "role": "api",
+      "expect": "deny",
+      "action": "dynamodb:Scan",
+      "what": "read the whole stops table",
+      "outcome": "refused",
+      "code": "AccessDeniedException",
+      "reason": "no identity-based policy allows",
+      "refused_action": "dynamodb:Scan",
+      "ok": true
+    },
+    {
+      "role": "api",
+      "expect": "deny",
+      "action": "s3:GetObject",
+      "what": "read a raw page",
+      "outcome": "refused",
+      "code": "AccessDenied",
+      "reason": "no identity-based policy allows",
+      "refused_action": "s3:GetObject",
+      "ok": true
+    },
+    {
+      "role": "api",
+      "expect": "deny",
+      "action": "sqs:SendMessage",
+      "what": "put a message on the page queue",
+      "outcome": "refused",
+      "code": "AccessDenied",
+      "reason": "no identity-based policy allows",
+      "refused_action": "sqs:sendmessage",
+      "ok": true
+    },
+    {
+      "role": "api",
+      "expect": "deny",
+      "action": "kms:Decrypt",
+      "what": "use the key directly, not through a service",
+      "outcome": "refused",
+      "code": "AccessDeniedException",
+      "reason": "no identity-based policy allows",
+      "refused_action": "kms:Decrypt",
+      "ok": true
+    },
+    {
+      "role": "ingest",
+      "expect": "allow",
+      "action": "s3:GetObject",
+      "what": "read the replay manifest (control)",
+      "outcome": "allowed",
+      "code": null,
+      "reason": null,
+      "refused_action": null,
+      "ok": true
+    },
+    {
+      "role": "ingest",
+      "expect": "deny",
+      "action": "s3:ListBucket",
+      "what": "list the replay bucket outside datamall/",
+      "outcome": "refused",
+      "code": "AccessDenied",
+      "reason": "no identity-based policy allows",
+      "refused_action": "s3:ListBucket",
+      "ok": true
+    },
+    {
+      "role": "ingest",
+      "expect": "deny",
+      "action": "s3:GetObject",
+      "what": "read back a raw page",
+      "outcome": "refused",
+      "code": "AccessDenied",
+      "reason": "no identity-based policy allows",
+      "refused_action": "s3:GetObject",
+      "ok": true
+    },
+    {
+      "role": "ingest",
+      "expect": "deny",
+      "action": "s3:PutObject",
+      "what": "write to the rejected zone",
+      "outcome": "refused",
+      "code": "AccessDenied",
+      "reason": "no identity-based policy allows",
+      "refused_action": "s3:PutObject",
+      "ok": true
+    },
+    {
+      "role": "ingest",
+      "expect": "deny",
+      "action": "dynamodb:PutItem",
+      "what": "write a bus stop",
+      "outcome": "refused",
+      "code": "AccessDeniedException",
+      "reason": "no identity-based policy allows",
+      "refused_action": "dynamodb:PutItem",
+      "ok": true
+    },
+    {
+      "role": "ingest",
+      "expect": "deny",
+      "action": "sqs:ReceiveMessage",
+      "what": "read the page queue",
+      "outcome": "refused",
+      "code": "AccessDenied",
+      "reason": "no identity-based policy allows",
+      "refused_action": "sqs:receivemessage",
+      "ok": true
+    },
+    {
+      "role": "ingest",
+      "expect": "deny",
+      "action": "cloudwatch:PutMetricData",
+      "what": "publish under another namespace",
+      "outcome": "refused",
+      "code": "AccessDenied",
+      "reason": "no identity-based policy allows",
+      "refused_action": "cloudwatch:PutMetricData",
+      "ok": true
+    },
+    {
+      "role": "ingest",
+      "expect": "deny",
+      "action": "kms:GenerateDataKey",
+      "what": "use the key directly, not through a service",
+      "outcome": "refused",
+      "code": "AccessDeniedException",
+      "reason": "no identity-based policy allows",
+      "refused_action": "kms:GenerateDataKey",
+      "ok": true
+    },
+    {
+      "role": "process",
+      "expect": "allow",
+      "action": "s3:GetObject",
+      "what": "read a raw page (control)",
+      "outcome": "allowed",
+      "code": null,
+      "reason": null,
+      "refused_action": null,
+      "ok": true
+    },
+    {
+      "role": "process",
+      "expect": "deny",
+      "action": "s3:PutObject",
+      "what": "write to the raw zone",
+      "outcome": "refused",
+      "code": "AccessDenied",
+      "reason": "no identity-based policy allows",
+      "refused_action": "s3:PutObject",
+      "ok": true
+    },
+    {
+      "role": "process",
+      "expect": "deny",
+      "action": "s3:GetObject",
+      "what": "read the replay bucket",
+      "outcome": "refused",
+      "code": "AccessDenied",
+      "reason": "no identity-based policy allows",
+      "refused_action": "s3:GetObject",
+      "ok": true
+    },
+    {
+      "role": "process",
+      "expect": "deny",
+      "action": "dynamodb:GetItem",
+      "what": "read the run state",
+      "outcome": "refused",
+      "code": "AccessDeniedException",
+      "reason": "no identity-based policy allows",
+      "refused_action": "dynamodb:GetItem",
+      "ok": true
+    },
+    {
+      "role": "process",
+      "expect": "deny",
+      "action": "dynamodb:DeleteItem",
+      "what": "delete a speed reading",
+      "outcome": "refused",
+      "code": "AccessDeniedException",
+      "reason": "no identity-based policy allows",
+      "refused_action": "dynamodb:DeleteItem",
+      "ok": true
+    },
+    {
+      "role": "process",
+      "expect": "deny",
+      "action": "sqs:SendMessage",
+      "what": "put a message on the page queue",
+      "outcome": "refused",
+      "code": "AccessDenied",
+      "reason": "no identity-based policy allows",
+      "refused_action": "sqs:sendmessage",
+      "ok": true
+    },
+    {
+      "role": "process",
+      "expect": "deny",
+      "action": "kms:GenerateDataKey",
+      "what": "use the key directly, not through a service",
+      "outcome": "refused",
+      "code": "AccessDeniedException",
+      "reason": "no identity-based policy allows",
+      "refused_action": "kms:GenerateDataKey",
+      "ok": true
+    }
+  ],
+  "tls": [
+    {
+      "what": "replay bucket, signed list request",
+      "https": "allowed",
+      "http": "refused",
+      "reason": "explicit deny in a resource-based policy",
+      "ok": true
+    },
+    {
+      "what": "lake bucket, signed list request",
+      "https": "allowed",
+      "http": "refused",
+      "reason": "explicit deny in a resource-based policy",
+      "ok": true
+    },
+    {
+      "what": "logs bucket, signed list request",
+      "https": "allowed",
+      "http": "refused",
+      "reason": "explicit deny in a resource-based policy",
+      "ok": true
+    }
+  ],
+  "gateway": [
+    {
+      "what": "GET on a route that does not exist",
+      "status": 403,
+      "headers_wrong_or_missing": {},
+      "ok": true
+    },
+    {
+      "what": "POST on a read-only route",
+      "status": 403,
+      "headers_wrong_or_missing": {},
+      "ok": true
+    },
+    {
+      "what": "GET /health (control)",
+      "status": 200,
+      "ok": true
+    }
+  ],
+  "kms": [
+    {
+      "what": "raw page encrypted with the stack's key",
+      "ok": true
+    },
+    {
+      "what": "log group /aws/lambda/sgtc-dev-api encrypted with the stack's key",
+      "ok": true
+    },
+    {
+      "what": "log group /aws/lambda/sgtc-dev-ingest encrypted with the stack's key",
+      "ok": true
+    },
+    {
+      "what": "log group /aws/lambda/sgtc-dev-process encrypted with the stack's key",
+      "ok": true
+    }
+  ]
+}

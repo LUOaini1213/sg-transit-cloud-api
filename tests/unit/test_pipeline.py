@@ -80,6 +80,9 @@ def test_redelivery_is_idempotent(replay, manifest):
     pages = ddb.query(TableName="t-meta", KeyConditionExpression="pk = :p",
                       ExpressionAttributeValues={":p": {"S": "TrafficSpeedBands#20260929_1641"}})["Items"]
     assert len(pages) == len(msgs)
+    # every summary names the run that wrote it last: the workflow waits for that
+    runs = {p["run_id"]["S"] for p in pages}
+    assert len(runs) == 1 and runs != {json.loads(msgs[0]["Body"])["run_id"]}
 
 
 def test_partial_batch_failure(replay):

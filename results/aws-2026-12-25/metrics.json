@@ -1,0 +1,53 @@
+{
+  "window_hours": 6,
+  "lambda": {
+    "api": {
+      "invocations": 2293.0,
+      "errors": 0.0,
+      "throttles": 0.0,
+      "max_concurrent": 1.0,
+      "duration_ms": {
+        "p99": 227.3,
+        "p50": 21.2,
+        "p95": 203.2
+      }
+    },
+    "ingest": {
+      "invocations": 9.0,
+      "errors": 0.0,
+      "throttles": 0.0,
+      "max_concurrent": 1.0,
+      "duration_ms": {
+        "p99": 3266.7,
+        "p50": 1123.7,
+        "p95": 3158.1
+      }
+    },
+    "process": {
+      "invocations": 33.0,
+      "errors": 0.0,
+      "throttles": 0.0,
+      "max_concurrent": 5.0,
+      "duration_ms": {
+        "p99": 5642.9,
+        "p50": 4461.2,
+        "p95": 5272.0
+      }
+    }
+  },
+  "api_gateway": {
+    "requests": 2240.0,
+    "4xx": 10.0,
+    "5xx": 0.0,
+    "latency_ms": {
+      "p99": 226.6,
+      "p50": 32.6,
+      "p95": 205.9
+    },
+    "integration_ms": {
+      "p99": 226.3,
+      "p50": 29.6,
+      "p95": 202.7
+    }
+  }
+}

@@ -9,6 +9,7 @@
 #   load       ingest the recorded data and time it
 #   test       integration tests and refusal checks against the real API
 #   measure    latency, cold starts, alarms, traces, KMS use, metrics
+#   analytics  the publishing workflow: SQL on the lake, counts compared, a planted fault
 #   evidence   masked results in results/aws-<date>/                 (free)
 #   destroy    delete everything, then look for leftovers
 #   leftovers  what is still in the account                          (free)
@@ -340,6 +341,16 @@ description to force cold starts, and a lowered alarm threshold for a few minute
 back afterwards. About US\$0.02. The alarms take 10 to 25 minutes: press Enter now and then."
   "$PY" scripts/real_measure.py "$@" ||
     die "a measurement failed; see above. The stack is still up. Repeat only that one, for example '$0 measure alarms', or stop with '$0 destroy'"
+  next analytics
+}
+
+cmd_analytics() {
+  need_tools; need_stack
+  grep -qs '"runs"' "$REAL_REPORTS/load.json" || die "no finished load; run '$0 load' first"
+  confirm "This runs the publishing workflow four times, once with a planted fault: about 130,000
+DynamoDB write units and 30 small Athena queries, about US\$0.10. Takes 5 to 15 minutes."
+  "$PY" scripts/real_analytics.py ||
+    die "something failed; see above. The stack is still up. Repeat with '$0 analytics', or stop with '$0 destroy'"
   next destroy
 }
 
@@ -429,12 +440,12 @@ cmd_leftovers() {
   fi
 }
 
-usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 cmd=${1:-}
 [ $# -eq 0 ] || shift
 case "$cmd" in
-  tools | check | guard | plan | deploy | load | test | measure | evidence | destroy | leftovers)
+  tools | check | guard | plan | deploy | load | test | measure | analytics | evidence | destroy | leftovers)
     in_cloudshell
     mkdir -p "$WORK/bin" "$TMPDIR"
     look

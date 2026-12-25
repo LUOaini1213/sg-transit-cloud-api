@@ -400,6 +400,9 @@ class Aws:
 
             def describe_key(self, KeyId):
                 return {"KeyMetadata": {"KeyState": aws.key, "DeletionDate": dt.datetime(2026, 1, 9)}}
+
+            def list_work_groups(self):
+                return {"WorkGroups": [{"Name": "primary"}]}  # every account has it
         return Empty()
 
 
@@ -460,14 +463,15 @@ def test_by_hand_covers_every_kind_the_search_reports(account):
         def __getattr__(self, op):
             row = {k: "sgtc-dev-x" for k in ("Name", "TopicArn", "FunctionName", "name", "logGroupName", "AlarmName", "RoleName")}
             row = {**row, "TopicArn": "a:sgtc-dev-x", "AliasName": "alias/sgtc-dev-x"}
-            return lambda **kw: {"QueueUrls": ["q/sgtc-dev-x"], "Buckets": [row], "Rules": [row]}
+            return lambda **kw: {"QueueUrls": ["q/sgtc-dev-x"], "Buckets": [row], "Rules": [row], "WorkGroups": [row]}
 
         def get_paginator(self, op):
             row = self.__getattr__("x")()["Buckets"][0]
-            keys = ("Topics", "Functions", "items", "logGroups", "MetricAlarms", "Roles", "Aliases")
-            return types.SimpleNamespace(paginate=lambda **kw: [{**{k: [row] for k in keys}, "TableNames": ["sgtc-dev-x"]}])
+            keys = ("Topics", "Functions", "items", "logGroups", "MetricAlarms", "Roles", "Aliases", "stateMachines")
+            return types.SimpleNamespace(paginate=lambda **kw: [{**{k: [row] for k in keys}, "TableNames": ["sgtc-dev-x"],
+                                                                 "DatabaseList": [{"Name": "sgtc_dev"}]}])
     kinds = {k for k, _ in real_leftovers.by_name("sgtc-dev", Any())}
-    assert len(kinds) == 12 and kinds <= {k for ks, _ in real_leftovers.BY_HAND for k in ks}
+    assert len(kinds) == 15 and kinds <= {k for ks, _ in real_leftovers.BY_HAND for k in ks}
 
 
 def test_wait_until_gives_up():

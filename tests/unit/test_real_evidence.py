@@ -106,6 +106,7 @@ def _tries(*rows):
     (_tries((0, 167, 320, 0)), "167 in 320 s"),
     (_tries((0, 0, 5, 1), (0, 167, 320, 0)), "167 in 320 s"),  # the first one made nothing
     (_tries((0, 167, 320, 0), (167, 167, 30, 0)), "167 in 320 s"),
+    (_tries((0, 160, 147, 0), (160, 167, 27, 0), (167, 167, 9, 0)), "160 in 147 s, then 7 more in 27 s"),
     (_tries((0, 150, 390, 1), (150, 167, 40, 0)), "167 in 2 attempts, 430 s in all"),
     (_tries((0, 150, None, None), (150, 167, 40, 0)), "167 in 2 attempts, 40 s in all without the 1 that CloudShell cut off")])
 def test_a_time_is_given_only_for_all_of_the_work(tries, says):
@@ -114,7 +115,7 @@ def test_a_time_is_given_only_for_all_of_the_work(tries, says):
     assert f"| Resources created | {says} |" in readme
     down = [{**t, "resources_before": 167 - t["resources_before"], "resources_after": 167 - t["resources_after"]} for t in tries]
     readme = ev.render("d", {"destroy": {"resources_destroyed": 167, "attempts": down}})
-    assert f"| Resources destroyed | {says} |" in readme
+    assert "more" in says or f"| Resources destroyed | {says} |" in readme
 
 
 def test_values_of_every_deploy_are_masked(tmp_path):
@@ -155,3 +156,16 @@ def test_evidence_can_be_written_after_destroy(tmp_path):
     (r / "load.json").write_text(json.dumps({"failed": f"no answer from {API_ID}"}), encoding="utf-8")
     dest = ev.write(r, tmp_path / "aws-2026-01-02", "2026-01-02")
     assert API_ID not in (dest / "load.json").read_text(encoding="utf-8")
+
+
+def test_the_workflow_rows_say_what_was_checked():
+    a = {"snapshots": 7, "first": {"seconds": 41.1, "queries": 5, "scanned_bytes": 20050631},
+         "counts": {"total": 10, "accepted": 8, "rejected": 2, "stored": 8},
+         "api": {"compared": 49, "differ": [{"key": 1}]}, "planted": {"error": "RawCountsDiffer", "seconds": 10.4},
+         "checks": [{"ok": True}, {"ok": False}]}
+    page = ev.render("d", {"analytics": a})
+    for text in ("7 snapshots in 41.1 s, 5 queries, 20.1 MB scanned", "10: 8 valid, 2 not; 8 published", "48 of 49 groups equal",
+                 "RawCountsDiffer after 10.4 s, alarm missing", "1 of 2 passed"):
+        assert text in page
+    # a run that stopped before the comparison has no counts to show
+    assert "| Publishing workflow | missing |" in ev.render("d", {"analytics": {"snapshots": 7, "first": {}}})

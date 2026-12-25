@@ -1,10 +1,9 @@
 # How the real run is done
 
-**Status: not done yet.** Everything in this repository has only been deployed
-to LocalStack 4.14 (community edition), an AWS emulator in Docker. This page is
-the procedure for one short run in a real AWS account, and the places where its
-results will go. Until `results/aws-<date>/` exists, every result below says
-"missing".
+**Status: done once, on 25 December 2026**, in Mumbai (ap-south-1). The results
+are in [results/aws-2026-12-25/](../results/aws-2026-12-25/README.md). This page
+is the procedure, and what the run answered that LocalStack, the emulator CI
+uses, cannot. The stack was up for about 50 minutes.
 
 The run takes about two hours, costs less than US$0.50 at list price and ends
 with everything deleted. It runs in AWS CloudShell in Singapore
@@ -45,19 +44,20 @@ created, and nothing is installed on your own computer.
 
 Type the commands in this order. A good step ends with `Done. Next: ...`, which
 names the next command. If the last line starts with `STOP:`, read it: it says
-what to do. The times are guesses, because nothing has been timed on AWS yet.
+what to do.
 
 | | Command | You answer | Takes about | A good run also says |
 |---|---|---|---|---|
 | 6 | `scripts/real_aws.sh tools` | `yes` | 2 min | `Terraform v1.15.9` |
 | 7 | `scripts/real_aws.sh check` | | 20 s | `All good.` |
 | 8 | `scripts/real_aws.sh guard` | Enter for a limit of US$1, your e-mail address, `yes` | 1 min | `Budget set.` |
-| 9 | `scripts/real_aws.sh plan` | | 2 min | `Plan: 167 to add, 0 to change, 0 to destroy.` |
+| 9 | `scripts/real_aws.sh plan` | | 2 min | `Plan: 174 to add, 0 to change, 0 to destroy.` |
 | 10 | `scripts/real_aws.sh deploy` | `yes`. **Cost starts here** | 5 to 10 min | `Apply complete!` |
 | 11 | **Actions > Download file**, `/home/cloudshell-user/sgtc-state.tar.gz` | | 1 min | the file is on your computer |
 | 12 | `scripts/real_aws.sh load` | `yes` | 5 min | `"dlq_messages": 0` |
 | 13 | `scripts/real_aws.sh test`, **stay at the keyboard** | `yes` | 10 to 25 min | `14 passed`, `0 failed` |
 | 14 | `scripts/real_aws.sh measure`, **stay at the keyboard** | `yes` | 20 to 35 min | |
+| 14a | `scripts/real_aws.sh analytics` | `yes` | 4 min | `8 checks, 0 failed` |
 | 15 | `scripts/real_aws.sh destroy` | `yes`. **Cost ends here** | 5 to 10 min | `Left behind (0)`, `The cost has ended.` |
 | 16 | `scripts/real_aws.sh evidence` | | 10 s | `masked and searched again: clean` |
 | 17 | **Actions > Download file**, `/home/cloudshell-user/sgtc-evidence.tar.gz` | | 1 min | the file is on your computer |
@@ -107,6 +107,9 @@ What the commands do in detail:
 - `deploy` applies exactly the plan that `plan` showed.
 - `test` first clears what an interrupted test run left in the queues, then runs
   the integration tests, the IAM check and the refusal checks.
+- `analytics` runs the publishing workflow of `infra/analytics.tf` four times: on
+  all snapshots, again, with five planted records among the raw files, and
+  after they are removed. It compares the workflow's summary with the API's.
 - `evidence` writes the masked results. It also works before `destroy`; run last,
   it includes the clean-up.
 
@@ -114,23 +117,25 @@ What the commands do in detail:
 
 | Question | How it is answered | Result |
 |---|---|---|
-| Are the narrow IAM policies sufficient? | The whole load and all integration tests run with them; LocalStack community lets every call through | missing |
-| Is a forbidden action really refused? | One probe function per role (`infra/probe/probe.py`) runs with the pipeline's own role and tries 19 things it must not do, such as the API role writing to a table. AWS has to name the action it refused, so a refusal for another reason does not count. Each role also has a control that must succeed | missing |
-| Can the key be used only through the services? | The probe calls KMS directly with each role, with an action the role has (`GenerateDataKey`, for the API role `Decrypt`); so only the `kms:ViaService` condition can refuse it | missing |
-| Is plain HTTP to the buckets refused? | The same signed request over HTTPS (must work) and over HTTP (must be refused), for each bucket. An unsigned request would be refused either way and prove nothing | missing |
-| Is the key really used? | Object and log group metadata, and CloudTrail events by role and service | missing |
-| Does the DLQ alarm change state? | A page that cannot be processed goes to the DLQ after three receives; the alarm must go to ALARM and notify SNS, and back to OK after the DLQ is emptied | missing |
-| Does the p95 latency alarm change state? | Real requests, with the threshold lowered from 1,000 ms to 1 ms for the test and then put back. LocalStack does not evaluate alarms on percentiles | missing |
-| Do API Gateway's own error responses carry the security headers? | GET on an unknown route and POST on a read-only route | missing |
-| Are requests traced? | Traces of the API in X-Ray, with segment names and times | missing |
-| How long is a cold start? | Ten forced cold starts and fifty warm calls, from Lambda's own REPORT lines | missing |
-| How fast is the API? | 200 requests per endpoint from CloudShell, and from a computer in Singapore | missing |
-| How fast is the load? | 47,995 records, from the first ingest call to the last page summary | missing |
-| Does `destroy` leave anything? | A search by tag and by name afterwards | missing |
+| Are the narrow IAM policies sufficient? | The whole load and all integration tests run with them; LocalStack community lets every call through | Yes: 47,995 records loaded, 14 of 14 tests passed |
+| Is a forbidden action really refused? | One probe function per role (`infra/probe/probe.py`) runs with the pipeline's own role and tries 19 things it must not do, such as the API role writing to a table. AWS has to name the action it refused, so a refusal for another reason does not count. Each role also has a control that must succeed | Yes: all 19 refused, 3 controls allowed |
+| Can the key be used only through the services? | The probe calls KMS directly with each role, with an action the role has (`GenerateDataKey`, for the API role `Decrypt`); so only the `kms:ViaService` condition can refuse it | Yes: refused for all three roles |
+| Is plain HTTP to the buckets refused? | The same signed request over HTTPS (must work) and over HTTP (must be refused), for each bucket. An unsigned request would be refused either way and prove nothing | Yes, for all three buckets |
+| Is the key really used? | Object and log group metadata, and CloudTrail events by role and service | Yes: 4 of 4 objects and log groups; 247 CloudTrail events read |
+| Does the DLQ alarm change state? | A page that cannot be processed goes to the DLQ after three receives; the alarm must go to ALARM and notify SNS, and back to OK after the DLQ is emptied | Yes: to ALARM at 14:58:12, back to OK at 15:08:12 UTC |
+| Does the p95 latency alarm change state? | Real requests, with the threshold lowered from 1,000 ms to 1 ms for the test and then put back. LocalStack does not evaluate alarms on percentiles | Yes: to ALARM at 15:09:44, back to OK at 15:10:54 UTC |
+| Do API Gateway's own error responses carry the security headers? | GET on an unknown route and POST on a read-only route | Yes: 3 of 3 checks |
+| Are requests traced? | Traces of the API in X-Ray, with segment names and times | Yes: 1,000 traces, none with an error |
+| How long is a cold start? | Ten forced cold starts and fifty warm calls, from Lambda's own REPORT lines | First call p50 1,298 ms, of which 317 ms initialisation; warm 20 ms |
+| How fast is the API? | 200 requests per endpoint from CloudShell, and from a computer in Singapore | p50 19 to 195 ms in the region, 112 to 314 ms from Singapore |
+| How fast is the load? | 47,995 records, from the first ingest call to the last page summary | 40.9 s, 1,173 records a second |
+| Do two separate programs count the same? | SQL in Athena on the raw files against the counts of the Lambda pipeline, before anything is published | Yes: 43,869 readings, 43,855 valid; 49 of 49 groups of the summary equal the API's |
+| Does a planted fault stop the workflow? | Five extra valid records among the raw files | Yes: stopped after 10.4 s, table unchanged, alarm raised |
+| Does `destroy` leave anything? | A search by tag and by name afterwards | No. All 174 resources deleted. The tag search still listed one trigger that no longer existed |
 
 The probe was tried on LocalStack on 25 December 2026: the emulator let all 19
 forbidden actions through and the probe reported all 19 as failures, while its
-three controls passed. That is the difference the real run has to show.
+three controls passed. AWS refused all 19.
 
 ## Settings for a real account (`infra/real.tfvars`)
 
@@ -141,6 +146,7 @@ three controls passed. That is the difference the real run has to show.
 | `throttle_rate`, `throttle_burst` | 10, 20 | The API is public and has no key. API Gateway applies the limit to each method, so the six methods together let through about 60 requests a second instead of 300. `bench_api.py` stays at 8 a second |
 | `gateway_csp` | `sandbox` | API Gateway puts single quotes around a static header value and does not document how to write `'none'` inside it. The Lambda responses keep the full policy |
 | `tag_alarms` | true | Off by default only because tagged alarms break LocalStack's `DescribeAlarms` |
+| `analytics_enabled` | true | Athena, the Glue catalogue and the Step Functions workflow. LocalStack's community edition has no Athena |
 | `probe_enabled` | true | Creates the three probe functions. They add no permission and have no trigger |
 | `log_retention_days` | 1 | `destroy` removes the log groups; this covers a failed one |
 | `schedule_enabled` | false | Nothing starts by itself |

@@ -90,3 +90,9 @@ variable "probe_enabled" {
   type        = bool
   default     = false
 }
+
+variable "analytics_enabled" {
+  description = "Create the SQL layer and its workflow (Athena, Glue Data Catalog, Step Functions); see infra/analytics.tf. LocalStack's community edition has no Athena."
+  type        = bool
+  default     = false
+}
