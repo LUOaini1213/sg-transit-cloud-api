@@ -73,6 +73,7 @@ MUTANTS = [
     ("cleanup-after-destroy-skipped", "scripts/real_aws.sh", "  finish_destroy\n  cmd_leftovers\n", "  cmd_leftovers\n"),
     ("aws-claim-unchecked", "scripts/check_readme.py", 'return "not to a real AWS account" in readme', "return True"),
 ]
+UNCHANGED = ("unchanged-copy", "src/transit/api.py", "MAX_RADIUS_M = 500", "MAX_RADIUS_M = 500")
 CONTROL = ("control-comment-only", "src/transit/api.py", "MAX_RADIUS_M = 500", "MAX_RADIUS_M = 500  # unchanged")
 
 
@@ -80,7 +81,7 @@ def run_mutant(m, pytest_args):
     name, rel, old, new = m
     with tempfile.TemporaryDirectory(prefix=f"mut-{name}-") as tmp:
         tmp = pathlib.Path(tmp)
-        for part in ("src", "tests", "fixtures", "scripts", "zap", "infra", "docs", ".github", "requirements.txt", "pytest.ini"):
+        for part in ("src", "tests", "fixtures", "scripts", "zap", "infra", "collector", "docs", ".github", "requirements.txt", "pytest.ini"):
             src = ROOT / part
             if src.is_dir():
                 shutil.copytree(src, tmp / part, ignore=shutil.ignore_patterns(".terraform", "build", "__pycache__"))
@@ -112,6 +113,12 @@ def main():
     if base.returncode != 0:
         print(base.stdout[-2000:])
         print("baseline tests fail; fix them before mutation testing")
+        return 2
+
+    # The tests must pass in a copy too. If a folder is missing from the copy they
+    # fail there whatever the edit is, and every mutant looks killed.
+    if run_mutant(UNCHANGED, [])[1] != "SURVIVED":
+        print("the tests fail in an unchanged copy: is a folder missing from the list in run_mutant?")
         return 2
 
     with cf.ThreadPoolExecutor(args.jobs) as ex:
