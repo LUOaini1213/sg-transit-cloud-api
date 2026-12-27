@@ -98,7 +98,7 @@ the first screen drifts from that evidence, the fixtures, the test suite or
 | Integration tests against the deployed stack | 14 |
 | Planted bugs caught (mutation check) | 47 of 47, required on every CI run; a control mutant must survive, so the check can fail |
 | Semgrep findings | 4 before, 0 after |
-| Trivy findings | 29 before (9 high, 6 medium, 14 low), 0 after, 3 accepted with a reason |
+| Trivy findings | 29 before (9 high, 6 medium, 14 low), 0 after, 10 accepted with a reason (7 of them in the short-lived `collector/`) |
 | ZAP baseline + OpenAPI active scan | 0 fail, 0 warn in the cited runs, and CI fails on any Medium or High alert not ignored with a reason; one real 502 found and fixed (below) |
 | Poison message to DLQ, alarm, SNS notification | checked end to end by an integration test, with test timeouts of 30 s |
 

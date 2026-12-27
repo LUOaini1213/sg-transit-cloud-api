@@ -7,7 +7,7 @@ packs; "after" is the current tree.
 | Scanner | What it looks at | Before | After |
 |---|---|---|---|
 | Semgrep 1.181 (`p/python`, `p/terraform`, `p/secrets`) | Python source and Terraform | 4 (3 warning, 1 info) | 0 |
-| Trivy 0.74 (`vuln`, `misconfig`, `secret`) | Terraform, pinned Python dependencies, secrets | 29 misconfigurations (9 high, 6 medium, 14 low) | 0, with 3 accepted in place (below) |
+| Trivy 0.74 (`vuln`, `misconfig`, `secret`) | Terraform, pinned Python dependencies, secrets | 29 misconfigurations (9 high, 6 medium, 14 low) | 0, with 10 accepted in place (below) |
 | OWASP ZAP 2.17 baseline + OpenAPI scan | the deployed API on LocalStack | 2 low, 4 informational alert types | see the README for the current run |
 
 ## What was fixed
@@ -54,6 +54,13 @@ Added without a scanner asking:
 | AWS-0089 | the access-log bucket | a log bucket cannot log to itself |
 | AWS-0132 | the access-log bucket | S3 server access logs cannot be delivered to an SSE-KMS bucket; it uses SSE-S3 |
 | AWS-0190 | API stage method settings | response caching is off: the data changes every 15 minutes and a cache cluster is billed per hour |
+| AWS-0017 | collector: log groups | the logs hold counts and times of public data, no key; encrypted by CloudWatch's own key |
+| AWS-0024 | collector: manifest table | the stack runs for nine days; a lost table can be rebuilt from the files |
+| AWS-0025 | collector: manifest table | public data; encrypted with DynamoDB's own key |
+| AWS-0066 | collector: functions | the manifest and the metrics already say how late and how long each run was |
+| AWS-0089 | collector: bucket | public LTA data, reached by one role only |
+| AWS-0090 | collector: bucket | every slot is written once under its own name |
+| AWS-0132 | collector: bucket | public data; encrypted with S3's own key. A key of its own would cost more than the rest of the stack |
 
 ## ZAP
 

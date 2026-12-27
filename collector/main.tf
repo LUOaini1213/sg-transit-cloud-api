@@ -52,6 +52,10 @@ locals {
   }
 }
 
+# The stack holds public LTA data for nine days and is then deleted, so it does
+# without a key of its own, versions, access logs, backups and traces. Accepted
+# findings, with the reasons, in docs/SECURITY.md.
+#trivy:ignore:AVD-AWS-0089 #trivy:ignore:AVD-AWS-0090 #trivy:ignore:AVD-AWS-0132
 resource "aws_s3_bucket" "data" {
   bucket        = "${local.name}-${data.aws_caller_identity.me.account_id}"
   force_destroy = true
@@ -65,7 +69,8 @@ resource "aws_s3_bucket_public_access_block" "data" {
   restrict_public_buckets = true
 }
 
-resource "aws_dynamodb_table" "manifest" {
+#trivy:ignore:AVD-AWS-0024 #trivy:ignore:AVD-AWS-0025
+resource "aws_dynamodb_table" "manifest" {  # nosemgrep: terraform.aws.security.aws-dynamodb-table-unencrypted.aws-dynamodb-table-unencrypted
   name         = "${local.name}-manifest"
   billing_mode = "PAY_PER_REQUEST"
   hash_key     = "pk"
@@ -145,13 +150,15 @@ resource "aws_iam_role_policy" "lambda" {
   policy = data.aws_iam_policy_document.lambda.json
 }
 
+#trivy:ignore:AVD-AWS-0017
 resource "aws_cloudwatch_log_group" "fn" {
   for_each          = local.functions
   name              = "/aws/lambda/${local.name}-${each.key}"
   retention_in_days = 14
 }
 
-resource "aws_lambda_function" "fn" {
+#trivy:ignore:AVD-AWS-0066
+resource "aws_lambda_function" "fn" {  # nosemgrep: terraform.aws.security.aws-lambda-x-ray-tracing-not-active.aws-lambda-x-ray-tracing-not-active
   for_each         = local.functions
   function_name    = "${local.name}-${each.key}"
   role             = aws_iam_role.lambda.arn
