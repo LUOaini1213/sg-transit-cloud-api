@@ -94,7 +94,7 @@ the first screen drifts from that evidence, the fixtures, the test suite or
 | Resources created by `terraform apply` | 164, in 95-100 s on a GitHub runner (4 runs) |
 | Records through the pipeline | 47,995 (4,126 stops + 7 x 6,267 speed readings), queue drained in 48-66 s on a GitHub runner (4 runs) |
 | Records rejected by validation | 14 (2 links per snapshot with no reading); all 4,126 stops pass |
-| Unit tests | 221 (moto for S3, SQS, DynamoDB, CloudWatch; stand-ins for the AWS and Terraform programs in the tests of the real-account script) |
+| Unit tests | 230 (moto for S3, SQS, DynamoDB, CloudWatch; stand-ins for the AWS and Terraform programs in the tests of the real-account script) |
 | Integration tests against the deployed stack | 14 |
 | Planted bugs caught (mutation check) | 47 of 47, required on every CI run; a control mutant must survive, so the check can fail |
 | Semgrep findings | 4 before, 0 after |
@@ -227,6 +227,7 @@ curl "http://localhost:4566/_aws/execute-api/$API/dev/v1/snapshots/20260929_1753
 src/transit/      ingest.py, process.py, api.py, quality.py, sources.py, geohash.py
 infra/            Terraform, the OpenAPI definition; for a real account probe/ (permission probe),
                   analytics.tf and sql/ (workflow and queries)
+collector/        a separate small stack that collects live DataMall data on time ([why and how](collector/README.md))
 fixtures/         captured DataMall pages (replay source)
 tests/unit/       moto-based tests
 tests/integration tests against the deployed stack
