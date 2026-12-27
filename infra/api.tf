@@ -1,8 +1,11 @@
 resource "aws_api_gateway_rest_api" "api" {
   name = "${local.name}-api"
-  body = templatefile("${path.module}/openapi.yaml", {
+  # Decoded and sent as JSON: the file uses a YAML anchor for the integration
+  # block, and AWS does not document whether API Gateway's importer resolves
+  # anchors. Terraform resolves them here.
+  body = jsonencode(yamldecode(templatefile("${path.module}/openapi.yaml", {
     api_uri = aws_lambda_function.fn["api"].invoke_arn
-  })
+  })))
   endpoint_configuration {
     types = ["REGIONAL"]
   }
@@ -64,8 +67,12 @@ resource "aws_iam_role_policy_attachment" "apigw_logs" {
   policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/service-role/AmazonAPIGatewayPushToCloudWatchLogs"
 }
 
+# This setting is one per account and region. Applying replaces a role that is
+# already set there, and destroying clears it; scripts/real_aws.sh records the
+# old value before the first apply and puts it back after destroy.
 resource "aws_api_gateway_account" "this" {
   cloudwatch_role_arn = aws_iam_role.apigw_logs.arn
+  depends_on          = [aws_iam_role_policy_attachment.apigw_logs]
 }
 
 # Response caching (AVD-AWS-0190) is left off: the data changes every 15
@@ -77,8 +84,8 @@ resource "aws_api_gateway_method_settings" "all" {
   method_path = "*/*"
   settings {
     metrics_enabled        = true
-    throttling_rate_limit  = 50
-    throttling_burst_limit = 100
+    throttling_rate_limit  = var.throttle_rate
+    throttling_burst_limit = var.throttle_burst
   }
 }
 
@@ -96,7 +103,7 @@ locals {
   gateway_headers = {
     "gatewayresponse.header.X-Content-Type-Options"       = "'nosniff'"
     "gatewayresponse.header.Cache-Control"                = "'no-store'"
-    "gatewayresponse.header.Content-Security-Policy"      = "'default-src ''none''; frame-ancestors ''none'''"
+    "gatewayresponse.header.Content-Security-Policy"      = "'${var.gateway_csp}'"
     "gatewayresponse.header.Strict-Transport-Security"    = "'max-age=31536000; includeSubDomains'"
     "gatewayresponse.header.Cross-Origin-Resource-Policy" = "'same-origin'"
   }

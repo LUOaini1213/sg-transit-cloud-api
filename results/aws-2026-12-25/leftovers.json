@@ -1,0 +1,18 @@
+{
+  "left_behind": [
+    [
+      "tagged",
+      "event-source-mapping:<id>"
+    ]
+  ],
+  "known_to_stay": [
+    [
+      "KMS key",
+      "deleted on 2027-01-01 by AWS, not billed while it waits"
+    ],
+    [
+      "service-linked role",
+      "AWSServiceRoleForAPIGateway, made by API Gateway, free"
+    ]
+  ]
+}

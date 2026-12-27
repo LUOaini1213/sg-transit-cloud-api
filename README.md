@@ -3,18 +3,23 @@
 [![ci](https://github.com/LUOaini1213/sg-transit-cloud-api/actions/workflows/ci.yml/badge.svg)](https://github.com/LUOaini1213/sg-transit-cloud-api/actions/workflows/ci.yml)
 
 A small serverless service on Singapore transport open data, deployed with
-Terraform to **[LocalStack](https://github.com/localstack/localstack) 4.14
-(community edition), an AWS emulator in Docker, not to a real AWS account**.
-It replays LTA DataMall bus stops and road speed bands through S3, SQS, Lambda
+Terraform. CI deploys it to
+**[LocalStack](https://github.com/localstack/localstack) 4.14 (community
+edition), an AWS emulator in Docker**; on 25 December 2026 it also ran for 50
+minutes **in a real AWS account** and was then deleted
+([results](results/aws-2026-12-25/README.md)). It replays LTA DataMall bus stops and road speed bands through S3, SQS, Lambda
 and DynamoDB and serves a read-only REST API (nearby-stop search, congestion
 per snapshot). In CI, `terraform apply` creates 164 resources, 47,995 replayed
 records go through the pipeline (14 rejected by validation), 14 integration
 tests pass against the deployed API, and the ZAP active scan found one real
-502 (a cold-start timeout), since fixed. Limits: LocalStack community does not
+502 (a cold-start timeout), since fixed. On AWS the same 47,995 records loaded
+in 40.9 s, the same 14 tests passed, and a Step Functions workflow published
+the readings as an Apache Iceberg table after counting them again in SQL
+(Athena). Limits: LocalStack community does not
 enforce IAM or apply KMS and bucket policies as AWS does, its latency says
 nothing about AWS, and the speed bands cover a ~3 km central-area box only. Numbers in
-[Results](#results), evidence in [results/](results/), what
-would change on a real account in [docs/REAL_AWS.md](docs/REAL_AWS.md).
+[Results](#results), evidence in [results/](results/); how the real run was
+done is in [docs/REAL_AWS.md](docs/REAL_AWS.md).
 
 ## What it does
 
@@ -25,6 +30,11 @@ EventBridge schedules (off in tests)
   -> process Lambda: validate, upsert DynamoDB, rejected records -> S3
   -> API Gateway (REST, OpenAPI) -> api Lambda -> DynamoDB (read only)
 CloudWatch: structured JSON logs, custom metrics, 6 alarms -> SNS
+
+real account only (infra/analytics.tf):
+Step Functions: ingest every snapshot, wait for its pages
+  -> Athena counts the raw files in SQL; stop if the pipeline's counts differ
+  -> MERGE into an Iceberg table -> count again -> summary by road category
 ```
 
 The data is real but a geographic subset: 4,126 bus stops (stops between
@@ -64,10 +74,14 @@ expected page count.
   X-Ray, throttling and security headers on gateway responses.
 - Alarms: DLQ not empty, process errors, ingest errors, API 5xx, rejected
   records, API p95 latency.
+- `infra/real.tfvars` holds the settings for a real account, among them three
+  probe functions (off by default) that try what each role must not do, and a
+  lower request limit, because there every request costs money.
 
 ## Results
 
-All numbers come from runs of the code in this repository, on LocalStack.
+The numbers in this section come from runs of the code in this repository on
+LocalStack; those from AWS are in the next one.
 The CI numbers are committed in [results/ci-2026-10-16/](results/ci-2026-10-16/)
 and [results/ci-2026-11-08/](results/ci-2026-11-08/) (extracted from four CI
 runs by `scripts/ci_evidence.py`), and
@@ -80,11 +94,11 @@ the first screen drifts from that evidence, the fixtures, the test suite or
 | Resources created by `terraform apply` | 164, in 95-100 s on a GitHub runner (4 runs) |
 | Records through the pipeline | 47,995 (4,126 stops + 7 x 6,267 speed readings), queue drained in 48-66 s on a GitHub runner (4 runs) |
 | Records rejected by validation | 14 (2 links per snapshot with no reading); all 4,126 stops pass |
-| Unit tests | 58 (moto for S3, SQS, DynamoDB, CloudWatch) |
+| Unit tests | 230 (moto for S3, SQS, DynamoDB, CloudWatch; stand-ins for the AWS and Terraform programs in the tests of the real-account script) |
 | Integration tests against the deployed stack | 14 |
-| Planted bugs caught (mutation check) | 28 of 28, required on every CI run; a control mutant must survive, so the check can fail |
+| Planted bugs caught (mutation check) | 47 of 47, required on every CI run; a control mutant must survive, so the check can fail |
 | Semgrep findings | 4 before, 0 after |
-| Trivy findings | 29 before (9 high, 6 medium, 14 low), 0 after, 3 accepted with a reason |
+| Trivy findings | 29 before (9 high, 6 medium, 14 low), 0 after, 10 accepted with a reason (7 of them in the short-lived `collector/`) |
 | ZAP baseline + OpenAPI active scan | 0 fail, 0 warn in the cited runs, and CI fails on any Medium or High alert not ignored with a reason; one real 502 found and fixed (below) |
 | Poison message to DLQ, alarm, SNS notification | checked end to end by an integration test, with test timeouts of 30 s |
 
@@ -107,6 +121,28 @@ These are emulator numbers. They are useful for catching regressions between
 commits and say nothing about latency on AWS. `/v1/snapshots` is not timed
 here; it reads the page summaries of every snapshot it lists, so its cost
 grows with the number of snapshots.
+
+### In a real AWS account
+
+One run on 25 December 2026 in Mumbai (ap-south-1), driven by
+`scripts/real_aws.sh`; raw numbers with the identifiers masked in
+[results/aws-2026-12-25/](results/aws-2026-12-25/README.md).
+
+| | |
+|---|---|
+| Records loaded | 47,995 in 40.9 s, no page in the DLQ |
+| Integration tests | 14 of 14 |
+| Actions a role must not do | 19 of 19 refused; 3 controls allowed |
+| API latency from Singapore, p50 / p95 | 112 / 158 ms (`/health`) to 314 / 455 ms (`/v1/stops/nearby`), 0 errors in 1,000 requests |
+| Cold start | about 1.3 s for the first call, 20 ms once warm |
+| Publishing workflow | 7 snapshots, 43,869 readings in 41.1 s; SQL and the API agree on all 49 groups; a second run changes nothing |
+| Planted fault | 5 extra raw records: the workflow stopped, the table did not change, the alarm followed |
+| Deleted afterwards | all 174 resources, in 163 s |
+
+What only the real account showed: Athena reads an array of records as one
+column, where newer Trino versions give one column per field. And the
+ready-made "run a query and wait" step of Step Functions reported queries of
+half a second after 53 and 60 seconds, so the workflow asks every second itself.
 
 ### Things the checks found
 
@@ -162,7 +198,7 @@ python scripts/mutate.py            # planted-bug check
 python scripts/check_readme.py --check
 ```
 
-The deployed stack needs Linux or WSL with Docker, Terraform 1.15.9 and the
+The stack on LocalStack needs Linux or WSL with Docker, Terraform 1.15.9 and the
 pinned deploy tools CI uses:
 
 ```bash
@@ -173,7 +209,10 @@ scripts/local.sh test               # unit, IAM check, integration
 scripts/local.sh down               # destroy and remove the containers
 ```
 
-Ingest and query by hand:
+One run in a real AWS account goes through `scripts/real_aws.sh` in AWS
+CloudShell, step by step: [docs/REAL_AWS.md](docs/REAL_AWS.md).
+
+Ingest and query by hand (LocalStack):
 
 ```bash
 awslocal lambda invoke --function-name sgtc-dev-ingest \
@@ -186,13 +225,15 @@ curl "http://localhost:4566/_aws/execute-api/$API/dev/v1/snapshots/20260929_1753
 
 ```
 src/transit/      ingest.py, process.py, api.py, quality.py, sources.py, geohash.py
-infra/            Terraform and the OpenAPI definition
+infra/            Terraform, the OpenAPI definition; for a real account probe/ (permission probe),
+                  analytics.tf and sql/ (workflow and queries)
+collector/        a separate small stack that collects live DataMall data on time ([why and how](collector/README.md))
 fixtures/         captured DataMall pages (replay source)
 tests/unit/       moto-based tests
 tests/integration tests against the deployed stack
 scripts/          check_iam, mutate, bench_api, render_openapi, zap_summary, build_fixtures,
-                  check_readme, ci_evidence, local.sh
-results/          CI numbers quoted in this README, kept after the logs expire
+                  check_readme, ci_evidence, local.sh; for a real account real_aws.sh and real_*.py
+results/          CI numbers quoted in this README, kept after the logs expire; aws-*/ from the real account
 zap/rules.tsv     ZAP rule overrides, each with its reason
 docs/             DATA.md, SECURITY.md, REAL_AWS.md
 ```

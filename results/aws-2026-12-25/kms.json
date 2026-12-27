@@ -1,0 +1,140 @@
+{
+  "events_read": 247,
+  "complete": true,
+  "note": "CloudTrail shows events about 5 to 15 minutes late",
+  "use": [
+    {
+      "role": "AWS service",
+      "action": "Encrypt",
+      "via": "logs.amazonaws.com",
+      "result": "ok",
+      "events": 24
+    },
+    {
+      "role": "AWS service",
+      "action": "GenerateDataKey",
+      "via": "dynamodb.amazonaws.com",
+      "result": "ok",
+      "events": 9
+    },
+    {
+      "role": "AWS service",
+      "action": "GenerateDataKey",
+      "via": "fas.s3.amazonaws.com",
+      "result": "ok",
+      "events": 167
+    },
+    {
+      "role": "AWS service",
+      "action": "GenerateDataKey",
+      "via": "logs.amazonaws.com",
+      "result": "ok",
+      "events": 8
+    },
+    {
+      "role": "AWS service",
+      "action": "GenerateDataKey",
+      "via": "sns.amazonaws.com",
+      "result": "ok",
+      "events": 8
+    },
+    {
+      "role": "operator",
+      "action": "CreateAlias",
+      "via": "direct",
+      "result": "ok",
+      "events": 1
+    },
+    {
+      "role": "operator",
+      "action": "CreateGrant",
+      "via": "dynamodb.amazonaws.com",
+      "result": "ok",
+      "events": 6
+    },
+    {
+      "role": "operator",
+      "action": "CreateKey",
+      "via": "direct",
+      "result": "ok",
+      "events": 1
+    },
+    {
+      "role": "operator",
+      "action": "Decrypt",
+      "via": "direct",
+      "result": "ok",
+      "events": 1
+    },
+    {
+      "role": "operator",
+      "action": "Decrypt",
+      "via": "logs.amazonaws.com",
+      "result": "DryRunOperationException",
+      "events": 2
+    },
+    {
+      "role": "operator",
+      "action": "DescribeKey",
+      "via": "dynamodb.amazonaws.com",
+      "result": "ok",
+      "events": 3
+    },
+    {
+      "role": "operator",
+      "action": "DescribeKey",
+      "via": "logs.amazonaws.com",
+      "result": "ok",
+      "events": 4
+    },
+    {
+      "role": "operator",
+      "action": "EnableKeyRotation",
+      "via": "direct",
+      "result": "ok",
+      "events": 1
+    },
+    {
+      "role": "operator",
+      "action": "Encrypt",
+      "via": "direct",
+      "result": "ok",
+      "events": 1
+    },
+    {
+      "role": "operator",
+      "action": "GenerateDataKey",
+      "via": "fas.s3.amazonaws.com",
+      "result": "ok",
+      "events": 3
+    },
+    {
+      "role": "operator",
+      "action": "GenerateDataKey",
+      "via": "sqs.amazonaws.com",
+      "result": "ok",
+      "events": 1
+    },
+    {
+      "role": "sgtc-dev-ingest",
+      "action": "GenerateDataKey",
+      "via": "fas.s3.amazonaws.com",
+      "result": "ok",
+      "events": 2
+    },
+    {
+      "role": "sgtc-dev-ingest",
+      "action": "GenerateDataKey",
+      "via": "sqs.amazonaws.com",
+      "result": "ok",
+      "events": 2
+    },
+    {
+      "role": "sgtc-dev-process",
+      "action": "GenerateDataKey",
+      "via": "fas.s3.amazonaws.com",
+      "result": "ok",
+      "events": 3
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+{
+  "snapshots": 7,
+  "first": {
+    "status": "SUCCEEDED",
+    "error": null,
+    "cause": null,
+    "seconds": 41.1,
+    "transitions": 108,
+    "queries": 5,
+    "scanned_bytes": 20050631,
+    "query_seconds": 6.5
+  },
+  "counts": {
+    "total": 43869,
+    "accepted": 43855,
+    "rejected": 14,
+    "stored": 43855
+  },
+  "checks": [
+    {
+      "name": "every recorded reading was counted",
+      "ok": true,
+      "note": "43869 of 43869"
+    },
+    {
+      "name": "summary equals the API's",
+      "ok": true,
+      "note": "49 groups, 0 differ"
+    },
+    {
+      "name": "published rows are the accepted ones",
+      "ok": true,
+      "note": "43855"
+    },
+    {
+      "name": "a repeated run changes nothing",
+      "ok": true,
+      "note": "43855 rows"
+    },
+    {
+      "name": "planted records stop the workflow",
+      "ok": true,
+      "note": ""
+    },
+    {
+      "name": "nothing was published from it",
+      "ok": true,
+      "note": ""
+    },
+    {
+      "name": "the failure raised the alarm",
+      "ok": true,
+      "note": "70.6 s after the checks above"
+    },
+    {
+      "name": "the workflow succeeds again",
+      "ok": true,
+      "note": ""
+    }
+  ],
+  "api": {
+    "compared": 49,
+    "differ": []
+  },
+  "again": {
+    "status": "SUCCEEDED",
+    "error": null,
+    "cause": null,
+    "seconds": 38.3,
+    "transitions": 102,
+    "queries": 5,
+    "scanned_bytes": 20244542,
+    "query_seconds": 4.5
+  },
+  "planted": {
+    "status": "FAILED",
+    "error": "RawCountsDiffer",
+    "cause": "SQL on the raw files counts 6272 records, 6270 valid; the pipeline reported 6267 and 6265. Nothing was published.",
+    "seconds": 10.4,
+    "transitions": 22,
+    "queries": 2,
+    "scanned_bytes": 1424895,
+    "query_seconds": 1.0
+  },
+  "alarm_wait_s": 70.6,
+  "healed": {
+    "status": "SUCCEEDED",
+    "error": null,
+    "cause": null,
+    "seconds": 19.0,
+    "transitions": 42,
+    "queries": 5,
+    "scanned_bytes": 3159952,
+    "query_seconds": 3.7
+  }
+}

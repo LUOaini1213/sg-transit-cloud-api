@@ -3,3 +3,4 @@ __pycache__/
 .pytest_cache/
 reports/
 .venv/
+sgtc-*.tar.gz

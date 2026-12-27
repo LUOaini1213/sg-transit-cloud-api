@@ -62,6 +62,14 @@ def mutant_count():
     return len(mod.MUTANTS)
 
 
+def aws_claim(readme, results=RESULTS):
+    """The README may not claim a real AWS run without its evidence, nor hide one."""
+    runs = sorted(p.parent.name for p in results.glob("aws-*/README.md"))
+    if not runs:
+        return "not to a real AWS account" in readme
+    return "not to a real AWS account" not in readme and all(f"results/{r}/" in readme for r in runs)
+
+
 def expected_values():
     """(label, regex with one group per value, expected tuple of strings)."""
     manifest, stops_rejected, speed_rejected = fixture_counts()
@@ -155,6 +163,9 @@ def main(argv=None):
         ok = got is not None and tuple(got) == tuple(want)
         bad += not ok
         print(f"{'ok ' if ok else 'BAD'}  {label}: README {got if m else 'pattern not found'}, evidence {tuple(want)}")
+    ok = aws_claim(readme)
+    bad += not ok
+    print(f"{'ok ' if ok else 'BAD'}  real AWS account: README agrees with results/aws-*/")
     print(f"\n{bad} mismatch(es)")
     return 1 if (bad and args.check) else 0
 

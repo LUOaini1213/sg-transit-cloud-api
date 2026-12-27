@@ -108,7 +108,8 @@ def _store(msg, items, rejected, summary):
     # The page summary is written after the data, so its presence means the
     # page is done. It carries the expected extent from ingest; the API counts
     # summaries against it to report a snapshot as complete or partial.
-    extent = {k: msg[k] for k in ("expected_pages", "expected_records") if k in msg}
+    # run_id lets the publishing workflow wait for the pages of its own run.
+    extent = {k: msg[k] for k in ("expected_pages", "expected_records", "run_id") if k in msg}
     meta = ddb.Table(common.env("META_TABLE"))
     meta.put_item(Item={"pk": f"{msg['dataset']}#{msg['snapshot']}", "sk": f"page#{msg['page']:03d}",
                         "captured_at": msg["captured_at"], **extent, **_ddb_safe(summary)})

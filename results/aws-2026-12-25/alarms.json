@@ -1,0 +1,48 @@
+{
+  "dlq": {
+    "alarm": "dlq-not-empty",
+    "seconds_to_ok": 171.0,
+    "transitions": [
+      {
+        "at": "2026-12-25T14:43:12.856000+00:00",
+        "from": "INSUFFICIENT_DATA",
+        "to": "OK"
+      },
+      {
+        "at": "2026-12-25T14:58:12.856000+00:00",
+        "from": "OK",
+        "to": "ALARM"
+      },
+      {
+        "at": "2026-12-25T15:08:12.855000+00:00",
+        "from": "ALARM",
+        "to": "OK"
+      }
+    ]
+  },
+  "p95": {
+    "alarm": "api-latency-p95",
+    "statistic": "p95",
+    "threshold_ms": 1000.0,
+    "threshold_during_test_ms": 1.0,
+    "seconds_to_alarm": 92.5,
+    "seconds_to_ok": 70.7,
+    "transitions": [
+      {
+        "at": "2026-12-25T14:42:48.374000+00:00",
+        "from": "INSUFFICIENT_DATA",
+        "to": "OK"
+      },
+      {
+        "at": "2026-12-25T15:09:44.321000+00:00",
+        "from": "OK",
+        "to": "ALARM"
+      },
+      {
+        "at": "2026-12-25T15:10:54.404000+00:00",
+        "from": "ALARM",
+        "to": "OK"
+      }
+    ]
+  }
+}

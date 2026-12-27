@@ -1,0 +1,76 @@
+{
+  "passed": 14,
+  "total": 14,
+  "tests": [
+    {
+      "test": "test_pipeline_counts",
+      "outcome": "passed",
+      "seconds": 0.6
+    },
+    {
+      "test": "test_raw_and_rejected_zones",
+      "outcome": "passed",
+      "seconds": 0.4
+    },
+    {
+      "test": "test_api_over_http",
+      "outcome": "passed",
+      "seconds": 1.3
+    },
+    {
+      "test": "test_api_errors_over_http",
+      "outcome": "passed",
+      "seconds": 0.2
+    },
+    {
+      "test": "test_gateway_responses_declared",
+      "outcome": "passed",
+      "seconds": 0.2
+    },
+    {
+      "test": "test_reingest_is_idempotent",
+      "outcome": "passed",
+      "seconds": 7.5
+    },
+    {
+      "test": "test_custom_metrics",
+      "outcome": "passed",
+      "seconds": 0.3
+    },
+    {
+      "test": "test_structured_logs",
+      "outcome": "passed",
+      "seconds": 0.4
+    },
+    {
+      "test": "test_poison_message_goes_to_dlq_and_alarms",
+      "outcome": "passed",
+      "seconds": 434.4
+    },
+    {
+      "test": "test_iam_least_privilege",
+      "outcome": "passed",
+      "seconds": 2.6
+    },
+    {
+      "test": "test_encryption_and_schedules_as_declared",
+      "outcome": "passed",
+      "seconds": 0.3
+    },
+    {
+      "test": "test_functions_traced_and_logged[ingest]",
+      "outcome": "passed",
+      "seconds": 0.1
+    },
+    {
+      "test": "test_functions_traced_and_logged[process]",
+      "outcome": "passed",
+      "seconds": 0.1
+    },
+    {
+      "test": "test_functions_traced_and_logged[api]",
+      "outcome": "passed",
+      "seconds": 0.1
+    }
+  ]
+}

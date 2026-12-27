@@ -53,7 +53,27 @@ MUTANTS = [
     ("partial-reported-complete", "src/transit/api.py", 'out["status"] = "partial"', 'out["status"] = "complete"'),
     ("meta-query-first-page-only", "src/transit/api.py", 'if "LastEvaluatedKey" not in resp:\n            return', 'if True:\n            return'),
     ("zap-gate-off", "scripts/zap_summary.py", "return 1 if blocking else 0", "return 0"),
+    ("mask-account-pattern-off", "scripts/real_evidence.py", r'    ("account id", re.compile(r"(?<![\d.])\d{12}(?!\d)"), "<account>"),' "\n", ""),
+    ("mask-known-values-off", "scripts/real_evidence.py", "text = _whole(value).sub(repl, text)", "pass"),
+    ("evidence-leak-ignored", "scripts/real_evidence.py", "        if found:\n", "        if False:\n"),
+    ("probe-error-is-refusal", "infra/probe/probe.py", "if code not in REFUSED:", "if False:"),
+    ("probe-any-refusal-counts", "infra/probe/probe.py", 'elif (named or "").lower() == action.lower():', "elif True:"),
+    ("tls-control-off", "scripts/real_checks.py", '"ok": (over_https, over_http) == ("allowed", "refused")', '"ok": over_http == "refused"'),
+    ("alarm-threshold-left-low", "scripts/real_measure.py", "finally:\n        cw.put_metric_alarm(**with_threshold(alarm, normal))", "finally:\n        pass"),
+    ("alarm-low-threshold-kept-as-normal", "scripts/real_measure.py", 'if alarm["Threshold"] != normal or alarm["StateValue"] == "ALARM":', "if False:"),
+    ("real-failures-cleared-from-dlq", "scripts/real_measure.py", 'if from_the_tests(m["Body"]):', "if True:"),
+    ("latency-run-unpaced", "scripts/real_measure.py", "str(path), rc.API_PAUSE_S)", "str(path), 0.0)"),
+    ("retry-time-published", "scripts/real_evidence.py", 'whole = [a for a in attempts if (a["resources_before"], a["resources_after"], a["exit_status"]) == (before, after, 0)]', "whole = attempts[-1:]"),
+    ("cut-off-deploy-is-up", "scripts/real_state.py", 'return "up" if complete else "half-deployed"', 'return "up"'),
+    ("warm-counted-as-cold", "scripts/real_measure.py", 'is_cold = [c for c in colds if c["init_ms"] is not None]', "is_cold = colds"),
+    ("any-answer-is-yes", "scripts/real_aws.sh", '[ "$answer" = "yes" ] || { say "Nothing done."; exit 3; }', ":"),
+    ("budget-counts-credits", "scripts/real_aws.sh", r'\"IncludeCredit\":false', r'\"IncludeCredit\":true'),
+    ("deploy-without-a-budget", "scripts/real_aws.sh", '[ "${1:-}" = without-budget ] ||', "true ||"),
+    ("old-test-page-stays", "scripts/real_aws.sh", '"$PY" scripts/real_measure.py reset ||', "true ||"),
+    ("cleanup-after-destroy-skipped", "scripts/real_aws.sh", "  finish_destroy\n  cmd_leftovers\n", "  cmd_leftovers\n"),
+    ("aws-claim-unchecked", "scripts/check_readme.py", 'return "not to a real AWS account" in readme', "return True"),
 ]
+UNCHANGED = ("unchanged-copy", "src/transit/api.py", "MAX_RADIUS_M = 500", "MAX_RADIUS_M = 500")
 CONTROL = ("control-comment-only", "src/transit/api.py", "MAX_RADIUS_M = 500", "MAX_RADIUS_M = 500  # unchanged")
 
 
@@ -61,9 +81,12 @@ def run_mutant(m, pytest_args):
     name, rel, old, new = m
     with tempfile.TemporaryDirectory(prefix=f"mut-{name}-") as tmp:
         tmp = pathlib.Path(tmp)
-        for part in ("src", "tests", "fixtures", "scripts", "zap", "pytest.ini"):
+        for part in ("src", "tests", "fixtures", "scripts", "zap", "infra", "collector", "docs", ".github", "requirements.txt", "pytest.ini"):
             src = ROOT / part
-            (shutil.copytree if src.is_dir() else shutil.copy)(src, tmp / part)
+            if src.is_dir():
+                shutil.copytree(src, tmp / part, ignore=shutil.ignore_patterns(".terraform", "build", "__pycache__"))
+            else:
+                shutil.copy(src, tmp / part)
         target = tmp / rel
         text = target.read_text()
         if text.count(old) != 1:
@@ -90,6 +113,12 @@ def main():
     if base.returncode != 0:
         print(base.stdout[-2000:])
         print("baseline tests fail; fix them before mutation testing")
+        return 2
+
+    # The tests must pass in a copy too. If a folder is missing from the copy they
+    # fail there whatever the edit is, and every mutant looks killed.
+    if run_mutant(UNCHANGED, [])[1] != "SURVIVED":
+        print("the tests fail in an unchanged copy: is a folder missing from the list in run_mutant?")
         return 2
 
     with cf.ThreadPoolExecutor(args.jobs) as ex:
